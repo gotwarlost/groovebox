@@ -5,6 +5,8 @@ export PATH="$PWD/.tools/blood/bin:$PATH"
 export BLOOD_WASM_LD="$PWD/link.sh"
 mkdir -p .tools
 export HOME="$PWD/.tools"
+# Fetch all locked workspace dependencies before checking a fresh checkout.
+(cd browser && blood pkg fetch)
 cd core
 blood check
 blood test
