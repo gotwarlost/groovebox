@@ -1,0 +1,69 @@
+name: Build, test and deploy Groovebox
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install Blood 0.0.20 and the WebAssembly linker
+        run: |
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" \
+            https://github.com/anomalyco/blood/releases/download/v0.0.20/blood-0.0.20-linux-x86_64.tar.gz
+          echo "84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7  $archive" | sha256sum --check
+          mkdir -p .tools/blood/bin
+          tar -xzf "$archive" -C .tools/blood/bin
+          chmod +x .tools/blood/bin/blood
+          .tools/blood/bin/blood --version
+          if ! command -v wasm-ld >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y lld
+          fi
+          wasm-ld --version
+      - run: npm ci
+      - name: Run Blood tests and build both WASM modules
+        run: npm run build
+      - name: Check audio parity and project files
+        run: npm test
+        env:
+          TEST_LARGE_PROJECT: '1'
+      - name: Test playback, touch and keyboard controls in Chrome
+        run: npm run smoke
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the tested site
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

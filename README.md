@@ -7,6 +7,8 @@ Two WebAssembly modules handle the editor and audio. Everything runs locally.
 "I" built Groovebox with OpenAI Codex (GPT-6.3 Astra Medium) to see how far we could push Blood in the browser. 
 Codex wrote the drum synthesizers, built the sequencer UI and tested playback against the original JavaScript engine.
 
+**[Play Groovebox in your browser](https://gotwarlost.github.io/groovebox/)**
+
 ![Pulse running Night drive with the mixer, step grid and playhead visible](preview.png)
 
 ## Run locally
@@ -20,6 +22,8 @@ npm start
 ```
 
 Open [localhost on port 4173](http://127.0.0.1:4173/) and press **Space**. Set PORT to change the port. The first build needs access to the Blood packages pinned in package.lock. Both build scripts keep the Blood cache in .tools and also look for a compiler in .tools/blood/bin.
+
+Every push to main runs the [Pages workflow](.github/workflows/pages.yml). It builds both WASM modules, runs the Blood, Node and Chrome tests, then publishes only the contents of `dist/` to GitHub Pages.
 
 For static hosting, publish the contents of **dist/** over HTTPS. Serve .wasm as application/wasm. All assets use relative paths, including the AudioWorklet. Opening index.html directly from disk will not work.
 
