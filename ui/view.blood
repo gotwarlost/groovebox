@@ -132,7 +132,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.col("body",ui.Box { pad:ui.Insets.xy(margin,top), gap:12.0 }) { mut v =>
                 header(mut v,narrow)
                 let grid = grid_for(s,inner,height)
-                transport(mut v,s,inner,grid)
+                transport(mut v,s,inner)
                 toolbar(mut v,s,inner)
                 sequencer(mut v,s,inner,grid)
                 text(mut v,"info",clip(s.model.info,(inner/7.0).to_u64()),.Fill,11.0)

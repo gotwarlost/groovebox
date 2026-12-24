@@ -74,7 +74,7 @@ fn tempo(mut v: ui.View<Msg>, state: State, width: f32) {
     }
 }
 
-fn transport(mut v: ui.View<Msg>, state: State, width: f32, grid: Grid) {
+fn transport(mut v: ui.View<Msg>, state: State, width: f32) {
     let s = state.model.snapshot
     let narrow = width < WRAP_WIDTH
     let small = width < 340.0
@@ -89,21 +89,10 @@ fn transport(mut v: ui.View<Msg>, state: State, width: f32, grid: Grid) {
             tempo(mut v,state,tempo_width)
             if !narrow { levels(mut v,s, std.num.clamp<f32>(width*0.14,95.0,155.0)) }
             v.spacer("gap",.Fill,px(1.0))
-            if narrow {
-                v.col("screen",ui.Box { w:px(if small { 77.0 } else { 89.0 }),h:px(56.0),
-                    style:screen,align:.Center,justify:.Center }) { mut v =>
-                    cycle_indicator(mut v,state,grid,28.0)
-                    text(mut v,"counter",position(state),.Fill,17.0,LIME,.Center)
-                }
-            } else {
-                v.row("screen",ui.Box { w:px(128.0),h:px(56.0),style:screen,
-                    pad:ui.Insets.xy(8.0,5.0),align:.Center,gap:5.0 }) { mut v =>
-                    cycle_indicator(mut v,state,grid,42.0)
-                    v.col("digits",ui.Box { w:.Fill,gap:1.0 }) { mut v =>
-                        text(mut v,"status",if s.playing { "PLAYING" } else { "STOPPED" },.Fill,10.0,MUTED,.Right)
-                        text(mut v,"counter",position(state),.Fill,21.0,LIME,.Right)
-                    }
-                }
+            v.col("screen",ui.Box { w:px(if small { 77.0 } else { 89.0 }),h:px(56.0),
+                style:screen,gap:1.0,align:.Center,justify:.Center }) { mut v =>
+                text(mut v,"status",if s.playing { "PLAYING" } else { "STOPPED" },.Fill,10.0,MUTED,.Center)
+                text(mut v,"counter",position(state),.Fill,21.0,LIME,.Center)
             }
         }
         if narrow {

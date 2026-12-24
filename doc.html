@@ -56,7 +56,7 @@ w.blood_free(ptr, rate * 4)</code></pre><figcaption>APP.JS · ONE VOICE AT 48,00
 <p>At 48 kHz a 128-frame callback covers about 2.67 milliseconds. If the next step falls 37 frames into the block, <code>core/render.blood</code> mixes 37 frames, triggers the new hits and mixes the remaining 91 frames.</p>
 <div class="bars split"><span>37</span><span>91</span></div>
 <p>Each sounding track reads from its own position in a mono sample. A hit rewinds that position. The closed hat also stops the open hat. The mixer applies pan and level, sums each channel, applies master gain and soft-clips peaks. <code>engine.js</code> copies the two channels into the browser output.</p>
-<p>The worklet sends step offsets and the next boundary back to the main thread. The playhead and circular indicator interpolate against the audio clock. A delayed screen update cannot delay a hit.</p></section>
+<p>The worklet sends step offsets and the next boundary back to the main thread. The playhead interpolates against the audio clock. A delayed screen update cannot delay a hit.</p></section>
 <section id="files"><h2><b>05</b>Save the result</h2>
 <p><strong>Export WAV</strong> creates a fresh engine with the current kit and settings. <code>core/wav.blood</code> renders one bar through the same mixer and writes signed 16-bit interleaved stereo samples. At 120 BPM expect 96,000 stereo frames and a 44-byte header, for 384,044 bytes.</p>
 <p><strong>Save</strong> preserves editable data. <code>core/project.blood</code> stores the masks and mixer settings, with base64 PCM for imported sounds. Opening a file validates the entire candidate before replacing the active session. History and the transport cursor stay out of the file.</p>

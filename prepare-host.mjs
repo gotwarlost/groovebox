@@ -29,11 +29,6 @@ for(const file of ['host','window','render','abi','editor','trap']){
   // The distribution omits the demo's GPU shader. Use its Canvas2D backend.
   if(file==='render'){
     replace("if (typeof navigator !== 'undefined' && navigator.gpu)",'if (false)')
-    // The locked Canvas2D backend receives StrokeInst records but skips them.
-    // Paint base-layer solid arcs and lines after the panel, below popovers.
-    const strokes=await readFile('canvas-strokes.js','utf8')
-    replace('function createQuadPainter(',strokes+'\n$&')
-    replace('      return baseInterleave || ovInterleave\n    }\n    const baseRuns = baseInk', '      if (showShapes) paintStrokes(baseInk ?? ctx, frame, scale)\n$&')
   }
   await writeFile('web/'+file+'.js',js)
 }

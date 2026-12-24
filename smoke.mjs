@@ -14,16 +14,6 @@ try{
  page.on('console',msg=>console.log(msg.text()))
  page.setDefaultTimeout(5000)
  await page.addInitScript(()=>{
-   // Inspect the actual Canvas2D sweep. The full background disk starts
-   // each frame, followed by the foreground arc only when progress is positive.
-   const arc=CanvasRenderingContext2D.prototype.arc
-   CanvasRenderingContext2D.prototype.arc=function(x,y,r,start,end,...rest){
-     if(Math.abs(start+Math.PI/2)<1e-5&&this.lineWidth===2*r){
-       const fraction=(end-start)/(2*Math.PI)
-       window.sweep=fraction>=.999999?0:fraction
-     }
-     return arc.call(this,x,y,r,start,end,...rest)
-   }
    const connect=AudioWorkletNode.prototype.connect
    AudioWorkletNode.prototype.connect=function(dest){
      // Capture the real preset messages without duplicating the UI preset table.
@@ -51,12 +41,13 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port)
  await click(button(/^(Play|Stop)$/))
  await page.waitForFunction(()=>window.peak>.05&&window.labelsDrawn.some(t=>/^0[1-4]\.0[1-4]$/.test(t)&&t!=='01.01'))
- await page.waitForFunction(()=>window.sweep>0&&window.sweep<1)
+ await waitText('PLAYING')
  console.log('Peak',await page.evaluate(()=>window.peak))
  if(process.env.SCREEN)await page.screenshot({path:process.env.SCREEN})
  await page.keyboard.press('Space')
  assert.equal(await button('Play').isVisible(),true)
- assert.equal(await page.evaluate(()=>window.sweep),0)
+ await waitText('STOPPED')
+ await waitText('01.01')
  await click('Clear')
  await click(pads.first())
  assert.equal(await lit.count(),1)
