@@ -1,6 +1,11 @@
 # Groovebox · Pulse GB–08
 
-An eight-track drum machine for the browser, written in [Blood](https://blood-lang.org/). Edit a 16-step loop while it plays, swap in your own samples and export a stereo WAV. Two WebAssembly modules handle the editor and audio. Everything runs locally.
+An eight-track drum machine for the browser, written in [Blood](https://blood-lang.org/). 
+Edit a 16-step loop while it plays, swap in your own samples and export a stereo WAV. 
+Two WebAssembly modules handle the editor and audio. Everything runs locally.
+
+"I" built Groovebox with OpenAI Codex (GPT-6.3 Astra Medium) to see how far we could push Blood in the browser. 
+Codex wrote the drum synthesizers, built the sequencer UI and tested playback against the original JavaScript engine.
 
 ![Pulse running Night drive with the mixer, step grid and playhead visible](preview.png)
 
