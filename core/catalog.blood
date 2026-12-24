@@ -1,0 +1,96 @@
+namespace core
+
+// IDs are persisted in version 1 project files. ID 3 is reserved for edits.
+pub const CUSTOM: u32 = 3
+type Bpm = u32 where self >= 50 && self <= 220
+type Step = u32 where self >= 1 && self <= 16
+
+@derive(std.Json)
+pub struct Preset {
+    id: u32
+    name: str
+    group: str
+    bpm: u32
+    swing: f64 = 0.0
+    division: u32 = 16
+    masks: Vec<u32> = Vec.new<u32>()
+}
+
+@derive(std.Json)
+pub struct Catalog {
+    custom: u32 = CUSTOM
+    voices: Vec<str> = Vec.new<str>()
+    presets: Vec<Preset> = Vec.new<Preset>()
+}
+
+fn hits(steps: [Step]) -> u32 {
+    let mask = 0u32
+    for i in 0u64..steps.len() { mask |= 1u32 << (steps[i]-1) }
+    mask
+}
+
+fn groove(id: u32, group: str, name: str, bpm: Bpm, rows: [u32; 8],
+          swing: f64 = 0.0, division: u32 = 16) -> Preset {
+    let p = Preset { id, group: group.clone(), name: name.clone(), bpm, swing, division }
+    for i in 0u64..8u64 { p.masks.push(rows[i]) }
+    move p
+}
+
+pub fn catalog() -> Catalog {
+    let c = Catalog {}
+    for name in ["Kick","Snare","Closed hat","Open hat","Clap","Rim","Tom","Sub"] {
+        c.voices.push(name.clone())
+    }
+    let quarters = hits([1,5,9,13])
+    let backbeat = hits([5,13])
+    let eighths = hits([1,3,5,7,9,11,13,15])
+    let offbeats = hits([3,7,11,15])
+    // Kick, snare, closed hat, open hat, clap, rim, tom, sub.
+    c.presets.push(groove(0, "Pulse", "Night drive", 116,
+        [quarters, backbeat, hits([2,4,6,8,10,12,14,16]), offbeats, backbeat, hits([2,12]), hits([16]), hits([1,4,7,9,15])], 0.12))
+    c.presets.push(groove(1, "Pulse", "Broken beat", 132,
+        [hits([1,6,9,11,15]), hits([5,8,13]), hits([1,2,4,5,6,8,10,11,12,13,14,16]), hits([7]), backbeat, hits([4,11]), hits([10,16]), hits([1,7,9,14])], 0.08))
+    c.presets.push(groove(2, "Pulse", "Half time", 142,
+        [hits([1,8,11]), hits([9]), hits([1,3,5,7,9,10,11,13,15]), hits([6]), hits([9]), hits([5,16]), hits([3,15]), hits([1,7,12])], 0.1))
+    c.presets.push(groove(4, "Rock", "Classic rock", 112,
+        [hits([1,9]), backbeat, eighths, 0, 0, 0, 0, 0]))
+    c.presets.push(groove(5, "Rock", "Driving rock", 136,
+        [hits([1,3,7,9,11]), backbeat, hits([1,3,5,7,9,11,13]), hits([15]), 0, 0, 0, 0]))
+    c.presets.push(groove(6, "Rock", "Punk rock", 178,
+        [hits([1,4,7,9,12,15]), backbeat, quarters, offbeats, 0, 0, hits([16]), 0]))
+    c.presets.push(groove(7, "Blues", "Chicago shuffle", 104,
+        [quarters, backbeat, eighths, 0, 0, hits([7,15]), 0, 0], 1.0/3.0, 8))
+    c.presets.push(groove(8, "Blues", "Slow blues", 68,
+        [hits([1,7,9]), backbeat, hits([1,3,5,7,9,11,13]), hits([15]), 0, 0, hits([11]), 0], 1.0/3.0, 8))
+    c.presets.push(groove(9, "Blues", "Texas shuffle", 128,
+        [hits([1,3,9,11]), backbeat, eighths, 0, 0, hits([3,11]), hits([15]), 0], 0.28, 8))
+    c.presets.push(groove(10, "Jazz", "Jazz swing", 154,
+        [hits([1,11]), hits([7]), backbeat, hits([1,7,9,15]), 0, hits([13]), 0, 0], 1.0/3.0, 8))
+    c.presets.push(groove(11, "Jazz", "Fast swing", 204,
+        [hits([1,15]), hits([3,11]), backbeat, hits([1,7,9,15]), 0, hits([9]), 0, 0], 0.19, 8))
+    c.presets.push(groove(12, "Jazz", "Bossa nova", 132,
+        [hits([1,7,9,15]), 0, eighths, 0, 0, hits([1,7,13]), 0, 0]))
+    c.presets.push(groove(13, "Funk & soul", "Funk pocket", 98,
+        [hits([1,4,7,10,11,15]), backbeat, hits([1,3,4,5,7,9,11,12,13,16]), hits([15]), 0, hits([8,14]), 0, 0], 0.16))
+    c.presets.push(groove(14, "Funk & soul", "Soul backbeat", 108,
+        [hits([1,7,9,11]), backbeat, eighths, 0, backbeat, 0, hits([16]), 0], 0.08))
+    c.presets.push(groove(15, "Funk & soul", "Disco", 122,
+        [quarters, backbeat, quarters, offbeats, backbeat, 0, 0, hits([1,4,7,9,12,15])]))
+    c.presets.push(groove(16, "More grooves", "Reggae one drop", 76,
+        [hits([9]), 0, hits([1,5,9,13,16]), offbeats, 0, hits([9]), 0, offbeats], 0.12, 8))
+    c.presets.push(groove(17, "More grooves", "Boom bap", 88,
+        [hits([1,4,10,11]), backbeat, eighths, 0, 0, hits([8,16]), 0, hits([1,10])], 0.24))
+    c.presets.push(groove(18, "More grooves", "House", 124,
+        [quarters, 0, hits([4,8,12,16]), offbeats, backbeat, hits([7,10,15]), 0, offbeats]))
+    move c
+}
+
+test "stable IDs, complete tracks" {
+    let c = catalog()
+    assert c.voices.len() == 8 && c.presets.len() == 18
+    for i in 0u64..c.presets.len() {
+        let p = c.presets[i]
+        assert p.id != CUSTOM && p.masks.len() == 8
+        for j in 0u64..i { assert c.presets[j].id != p.id }
+    }
+}

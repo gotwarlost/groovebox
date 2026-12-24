@@ -1,0 +1,81 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pulse GB–08 · From JavaScript to stereo audio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#252925;background:#f8f9f5;font:17px/1.65 system-ui,sans-serif;--mono:ui-monospace,Menlo,monospace;--green:#416516}
+main{max-width:1170px;padding:0 4vw 80px;margin:auto;display:grid;grid-template-columns:245px minmax(0,1fr);gap:5vw}
+header{background:#1c2020;color:white;padding:60px max(4vw,calc((100vw - 1170px)/2 + 4vw));border-top:5px solid #cdf471}
+header p{max-width:670px;color:#ced3cf;margin:0}h1{font-size:clamp(34px,5vw,66px);letter-spacing:-.055em;line-height:1.06;margin:26px 0;max-width:850px}
+small,figcaption,nav strong{font:600 12px var(--mono);letter-spacing:.09em}small{color:#cdf471}
+nav{position:sticky;top:20px;max-height:93vh;overflow:auto;padding:35px 0;align-self:start}nav strong{display:block;margin-bottom:20px}a{color:inherit;text-decoration:none}
+nav a{display:flex;align-items:baseline;font-size:13px;padding:9px 0;border-top:1px solid #dfe3db}nav a:hover,nav a.active{color:var(--green);font-weight:650}
+b{font:500 .85em var(--mono);color:var(--green);margin-right:14px}article{min-width:0}section{padding:45px 0 28px;border-bottom:1px solid #d4d9d1}
+h2{font-size:clamp(24px,3vw,33px);line-height:1.2;letter-spacing:-.04em;margin:0 0 22px}h2 b{font-size:16px;letter-spacing:0}
+h3{font-size:21px;line-height:1.3;margin:18px 0 10px}p,td,th{overflow-wrap:anywhere}
+code,pre{font: .89em var(--mono)}p code{color:#345811;background:#e9efdf;padding:1px 4px;border-radius:3px}
+figure,.lab{background:#1d2224;color:#f1f4ee;border-radius:10px;margin:22px 0;overflow:hidden}figcaption{padding:12px 18px;color:#cdf471;border-bottom:1px solid #404446;letter-spacing:.02em}
+pre{overflow:auto;padding:18px;margin:0;font:14px/1.65 var(--mono);tab-size:4}pre code{font:inherit}
+table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.45;margin:24px 0}td,th{text-align:left;padding:10px 9px;border-bottom:1px solid #d6dacf;vertical-align:top}th{background:#e8eddf}td:first-child{font-weight:600}
+.flow,.bars,.pads{display:flex;gap:5px;margin:20px 0}.flow{align-items:center;flex-wrap:wrap;font-size:13px}.flow span,aside{background:#e8efdc;border-radius:5px;padding:8px 12px}i{font-style:normal;color:var(--green)}
+aside{padding:20px}aside p{margin:6px 0 0}.lab{padding:24px;font-size:15px}.lab p{color:#cbd0ca}.lab code{background:none;color:#cdf471}
+label{display:flex;align-items:center;gap:12px;margin:14px 0}input{flex:1;accent-color:#cdf471;min-width:0}output{font:14px var(--mono);width:72px;text-align:right}
+.bars span,.pads span{background:#cdf471;color:#202422;border-radius:4px;padding:12px 0;text-align:center;font:600 13px var(--mono);flex:3}
+.bars span+span{background:#a8cbff;flex:2}.split span{flex:37;background:#ced8bf}.split span+span{flex:91}.pads span{background:#e1e5dd;flex:1}.pads .lit{background:#c6ee72}
+#result{font:14px var(--mono)}footer{margin-top:30px;font-size:14px}
+@media(max-width:850px){main{display:block}nav{position:static;max-height:none;padding-bottom:0}nav a{padding:6px 0}header{padding-top:38px;padding-bottom:36px}body{font-size:16px}.pads{gap:2px}.pads span{font-size:10px}td,th{padding:7px 4px}table{font-size:13px}.lab{padding:16px}}
+@media print{nav,footer,input{display:none}main{display:block;padding:0}header,.lab,figure,figcaption,.lab p,small{color:black;background:white}header,section{padding:14px 0}header p{color:black}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:10pt}figure,table,.lab{break-inside:avoid}h2,h3{break-after:avoid}body{font-size:11pt}}
+</style></head><body><header id="top"><small>PULSE &nbsp; / &nbsp; GB–08 &nbsp; + &nbsp; CODE WALKTHROUGH</small>
+<h1>From JavaScript to stereo audio</h1>
+<p>Follow one pad press through the Blood editor, the WebAssembly boundary and a browser audio callback.</p></header>
+<main><nav aria-label="Contents"><strong>IN THIS GUIDE</strong>
+<a href="#boot">01 · Start the engine</a><a href="#edit">02 · Change a pad</a>
+<a href="#clock">03 · Keep time</a><a href="#mix">04 · Render a block</a>
+<a href="#files">05 · Save the result</a></nav><article>
+<section id="boot"><h2><b>01</b>Start at the WASM caller</h2>
+<p>In <code>app.js</code>, the browser fetches and compiles core.wasm. The compiled module can be reused. Each instance gets its own memory, so editing a pattern on the main thread cannot overwrite a buffer the audio thread is reading.</p>
+<figure><pre><code>const w = new WebAssembly.Instance(core).exports
+w.__wasm_call_ctors()
+const ptr = w.blood_alloc(rate * 4, 16)
+w.gb_voice(0, rate, ptr, rate)
+const kick = new Float32Array(w.memory.buffer, ptr, rate).slice()
+w.blood_free(ptr, rate * 4)</code></pre><figcaption>APP.JS · ONE VOICE AT 48,000 FRAMES PER SECOND</figcaption></figure>
+<p>The linker supplies <code>__wasm_call_ctors</code> to run initialization routines. This build calls it once per instance. The next call reserves enough aligned memory for one second of 32-bit samples. Blood receives the pointer and length as a slice. The final <code>.slice()</code> copies the samples into JavaScript-owned memory before the scratch buffer is reused or freed.</p>
+<p>Look at <code>voice</code> in <code>core/main.blood</code>. The kick combines a falling pitch and a short burst of noise. A seeded generator makes each build of the kit deterministic. On the first playback gesture, the browser creates an AudioContext and hands the compiled module and kit to <code>processor.js</code>.</p></section>
+<section id="edit"><h2><b>02</b>Change a pad</h2>
+<p>The second module, panel.wasm, runs the Blood UI. Its layout and pointer handling use the same grid coordinates. Step 5 on the snare is row 1, column 4 in zero-based coordinates. The pad number is 1 × 16 + 4 = 20.</p>
+<div class="flow"><span>BeginPaint</span> → <span>gb_dispatch</span> → <span>gb_snapshot</span> → <span>gb_update</span></div>
+<p>In <code>core/commands.blood</code> the first pad chooses paint or erase for the entire gesture. The snare mask changes at bit 4. The session records one undo entry and merges subsequent moves into it. Matching the eight masks against the catalog restores a groove name without resetting the tempo.</p>
+<p>JavaScript forwards the new snapshot to the panel and sends track settings to the worklet. A track contributes five numbers to <code>gb_set</code> — mask, volume, pan, mute and solo. Imported sample data travels only when it changes.</p></section>
+<section id="clock"><h2><b>03</b>Keep time in frames</h2>
+<p>One sixteenth lasts 15 divided by BPM seconds. In sixteenth swing the engine stretches one step and shortens the next by the same amount. Eighth swing stretches the first two steps together and shortens the next two.</p>
+<div class="lab"><strong>One pair of sixteenths at 48 kHz</strong>
+<label>Tempo <input id="tempo" type="range" min="50" max="220" value="120"><output id="bpm"></output></label>
+<label>Swing <input id="amount" type="range" min="0" max="45" value="25"><output id="percent"></output></label>
+<div class="bars"><span id="long"></span><span id="short"></span></div>
+<p id="total" aria-live="polite"></p></div>
+<p>At 120 BPM the straight step is 6,000 frames. At 25% swing the pair lasts 7,500 + 4,500 frames. A complete bar still lasts two seconds. The renderer carries fractional frames into the next step to prevent rounding errors from accumulating.</p></section>
+<section id="mix"><h2><b>04</b>Render a block</h2>
+<p>At 48 kHz a 128-frame callback covers about 2.67 milliseconds. If the next step falls 37 frames into the block, <code>core/render.blood</code> mixes 37 frames, triggers the new hits and mixes the remaining 91 frames.</p>
+<div class="bars split"><span>37</span><span>91</span></div>
+<p>Each sounding track reads from its own position in a mono sample. A hit rewinds that position. The closed hat also stops the open hat. The mixer applies pan and level, sums each channel, applies master gain and soft-clips peaks. <code>engine.js</code> copies the two channels into the browser output.</p>
+<p>The worklet sends step offsets and the next boundary back to the main thread. The playhead and circular indicator interpolate against the audio clock. A delayed screen update cannot delay a hit.</p></section>
+<section id="files"><h2><b>05</b>Save the result</h2>
+<p><strong>Export WAV</strong> creates a fresh engine with the current kit and settings. <code>core/wav.blood</code> renders one bar through the same mixer and writes signed 16-bit interleaved stereo samples. At 120 BPM expect 96,000 stereo frames and a 44-byte header, for 384,044 bytes.</p>
+<p><strong>Save</strong> preserves editable data. <code>core/project.blood</code> stores the masks and mixer settings, with base64 PCM for imported sounds. Opening a file validates the entire candidate before replacing the active session. History and the transport cursor stay out of the file.</p>
+<p>To verify the boundary, run <code>npm test</code> and <code>npm run smoke</code>. See <code>tests/parity.mjs</code> for the frame and WAV comparisons.</p><a href="#top">Back to top ↑</a></section>
+</article></main>
+<script>
+const byId = id => document.getElementById(id)
+function update() {
+  const bpm = Number(byId('tempo').value)
+  const swing = Number(byId('amount').value) / 100
+  byId('bpm').textContent = bpm + ' BPM'
+  byId('percent').textContent = Math.round(swing * 100) + '%'
+  const frames = 48000 * 15 / bpm
+  for (const [id, ratio] of [['long',1+swing],['short',1-swing]]) {
+    byId(id).style.flex = ratio
+    byId(id).textContent = (frames * ratio).toFixed(1)
+  }
+  byId('total').textContent = (frames * 2).toFixed(1) + ' frames in this pair'
+}
+document.addEventListener('input', update)
+update()
+</script></body></html>

@@ -1,0 +1,231 @@
+namespace panel
+
+fn header(mut v: ui.View<Msg>, small: bool) {
+    v.row("header",ui.Box { gap:6.0, h:px(42.0), align:.Center }) { mut v =>
+        if !small {
+            let bar = fill(mut v,LIME,1.0)
+            v.row("pulse",ui.Box { gap:4.0,w:px(42.0),h:px(32.0),align:.Center }) { mut v =>
+                for h in [10u32,24,32,18,8] {
+                    v.rect("bar$h",ui.Box { w:px(4.0),h:px(h.to_f32()),style:bar })
+                }
+            }
+        }
+        text(mut v,"brand","PULSE",if small { .Fill } else { px(94.0) },
+            if small { 17.0 } else { 25.0 },WHITE,.Left,ui.FACE_BOLD)
+        if !small {
+            v.spacer("gap",.Fill,px(1.0))
+        }
+        button(mut v,"open","Open",px(56.0),32.0,.Send(.Open))
+        button(mut v,"save","Save",px(56.0),32.0,.Send(.Save))
+        button(mut v,"bounce","Export WAV",px(98.0),32.0,.Send(.Export),0x303923,LIME)
+    }
+}
+
+fn play(s: core.Snapshot) -> Msg {
+    if s.playing { edit(.Stop) } else { .Send(.Start { command:.Play }) }
+}
+
+fn position(s: State) -> str {
+    let n = if s.step < 0 { 0u32 } else { s.step.to_u32() }
+    "0${n / 4 + 1}.0${n % 4 + 1}"
+}
+
+fn levels(mut v: ui.View<Msg>, s: core.Snapshot, width: f32) {
+    v.col("swing",ui.Box { w:px(width), gap:4.0 }) { mut v =>
+        text(mut v,"name","SWING  ${percent(s.swing)}%",.Fill,11.0)
+        fader(mut v,"swing","Swing",.Swing,s.swing,width,LIME)
+    }
+    v.col("master",ui.Box { w:px(width), gap:4.0 }) { mut v =>
+        text(mut v,"name","MASTER  ${percent(s.master)}%",.Fill,11.0)
+        fader(mut v,"master","Master",.Master,s.master,width,LIME)
+    }
+}
+
+const WRAP_WIDTH: f32 = 690.0
+
+fn tempo(mut v: ui.View<Msg>, state: State, width: f32) {
+    let s = state.model.snapshot
+    let unit = "BPM"
+    let compact = width < 180.0
+    let size = if width < 154.0 { 24.0f32 } else { 30.0f32 }
+    v.col("tempo",ui.Box { w:px(width),gap:2.0 }) { mut v =>
+        v.row("readout",ui.Box { gap:3.0,align:.Center,h:px(28.0) }) { mut v =>
+            text(mut v,"unit",if compact { unit.clone() } else { "TEMPO $unit" },.Fill,11.0)
+            button(mut v,"less","−",px(size),28.0,edit(.Tempo { value:s.bpm-1.0 }),BUTTON,WHITE,17.0)
+            let style = v.style(ui.Style { bg:.Some(rgb(DARK)),color:.Some(rgb(if state.draft >= 0 { LIME } else { WHITE })),
+                radius:5.0,font:ui.Font.sized(18.0,ui.FACE_MONO),pad:ui.Insets.xy(7.0,1.0) })
+            let bpm = if state.draft >= 0 { state.draft } else { s.bpm.to_i32() }
+            v.field("bpm","Tempo",if bpm == 0 { "" } else { "$bpm" },ui.FieldSpec { style,w:px(50.0),h:px(28.0) },|move value| {
+                if value.len() == 0 { return .Tempo(0) }
+                let n = std.num.parse_u64(value) ?? return .Ignore
+                if n > 999 { .Ignore } else { .Tempo(n.to_i32()) }
+            })
+            v.on_key(.Escape,ui.Mods {},.FinishTempo(false))
+            v.on_key(.Enter,ui.Mods {},.FinishTempo(true))
+            v.on_input(|move ev| {
+                match ev.kind {
+                    .Blur => .Send(.FinishTempo(true))
+                    _ => .Pass
+                }
+            })
+            button(mut v,"more","+",px(size),28.0,edit(.Tempo { value:s.bpm+1.0 }),BUTTON,WHITE,17.0)
+        }
+        fader(mut v,"rail","Tempo $unit",.Tempo,s.bpm,width,LIME)
+    }
+}
+
+fn transport(mut v: ui.View<Msg>, state: State, width: f32, grid: Grid) {
+    let s = state.model.snapshot
+    let narrow = width < WRAP_WIDTH
+    let small = width < 340.0
+    let gap = if narrow { 5.0f32 } else { std.num.clamp<f32>(16.0+(width-WRAP_WIDTH)*0.12,16.0,42.0) }
+    let tempo_width = if narrow { std.num.clamp<f32>(width-(if small { 170.0f32 } else { 194.0f32 }),130.0,250.0) }
+        else { std.num.clamp<f32>(186.0+(width-WRAP_WIDTH)*0.2,186.0,250.0) }
+    let bar = fill(mut v,0x292c31,12.0)
+    let screen = fill(mut v,0x121617,7.0)
+    v.col("transport",ui.Box { style:bar, pad:ui.Insets.all(12.0),gap:10.0 }) { mut v =>
+        v.row("main",ui.Box { gap, align:.Center, h:px(56.0) }) { mut v =>
+            button(mut v,"play",if s.playing { "Stop" } else { "Play" },px(if small { 54.0 } else { 66.0 }),52.0,play(s),LIME,INK,18.0)
+            tempo(mut v,state,tempo_width)
+            if !narrow { levels(mut v,s, std.num.clamp<f32>(width*0.14,95.0,155.0)) }
+            v.spacer("gap",.Fill,px(1.0))
+            if narrow {
+                v.col("screen",ui.Box { w:px(if small { 77.0 } else { 89.0 }),h:px(56.0),
+                    style:screen,align:.Center,justify:.Center }) { mut v =>
+                    cycle_indicator(mut v,state,grid,28.0)
+                    text(mut v,"counter",position(state),.Fill,17.0,LIME,.Center)
+                }
+            } else {
+                v.row("screen",ui.Box { w:px(128.0),h:px(56.0),style:screen,
+                    pad:ui.Insets.xy(8.0,5.0),align:.Center,gap:5.0 }) { mut v =>
+                    cycle_indicator(mut v,state,grid,42.0)
+                    v.col("digits",ui.Box { w:.Fill,gap:1.0 }) { mut v =>
+                        text(mut v,"status",if s.playing { "PLAYING" } else { "STOPPED" },.Fill,10.0,MUTED,.Right)
+                        text(mut v,"counter",position(state),.Fill,21.0,LIME,.Right)
+                    }
+                }
+            }
+        }
+        if narrow {
+            v.row("levels",ui.Box { gap:14.0, align:.Center }) { mut v =>
+                levels(mut v,s,std.num.clamp<f32>((width-46.0)/2.0,78.0,155.0))
+            }
+        }
+    }
+}
+
+fn toolbar(mut v: ui.View<Msg>, state: State, width: f32) {
+    let s = state.model.snapshot
+    let name = "Custom"
+    for i in 0u64..state.catalog.presets.len() {
+        let p = state.catalog.presets[i]
+        if p.id == s.preset { name = p.name.clone() }
+    }
+    let small = width < 580.0
+    v.row("toolbar",ui.Box { gap:6.0, align:.Center, h:px(36.0) }) { mut v =>
+        v.col("picker",ui.Box { w:if small { .Fill } else { px(180.0) } }) { mut v =>
+            ui.kit.button(mut v,"patterns","$name  ▾",ui.kit.ButtonStyle { fill:true },.Dark,.Menu)
+            if state.menu.open { v.describe(ui.EXPANDED,"") }
+        }
+        if !small {
+            division(mut v,s)
+            v.spacer("gap",.Fill,px(1.0))
+        }
+        button(mut v,"undo","Undo",px(50.0),32.0,edit(.Undo),BUTTON,WHITE,12.0,s.undo > 0)
+        button(mut v,"redo","Redo",px(50.0),32.0,edit(.Redo),BUTTON,WHITE,12.0,s.redo > 0)
+        button(mut v,"clear","Clear",px(50.0),32.0,edit(.Clear),BUTTON,WHITE,12.0)
+    }
+}
+
+fn division(mut v: ui.View<Msg>, s: core.Snapshot) {
+    let value = if s.division == 16 { 8u32 } else { 16u32 }
+    button(mut v,"division","1/${s.division} swing",px(104.0),32.0,edit(.Division { value }))
+}
+
+fn group_end(s: State, group: u64) -> u64 {
+    if group+1 < s.groups.len() { s.groups[group+1] } else { s.catalog.presets.len() }
+}
+
+fn selected_group(s: State) -> u64 {
+    let song = s.model.snapshot
+    for g in 0u64..s.groups.len() {
+        for i in s.groups[g]..group_end(s,g) {
+            let id = s.catalog.presets[i].id
+            if id == song.preset { return g }
+        }
+    }
+    0
+}
+
+fn picker_id() -> ui.Id {
+    ui.key("window").child("root").child("body").child("toolbar").child("picker").child("patterns")
+}
+
+// Use the presented button bounds, including any scroll or resize, without
+// coupling the shared layout to a browser or to CSS pixels.
+pub fn sync_picker(mut s: State, scene: ui.Scene<Msg>) -> bool {
+    let rect = scene.rect_of(picker_id())
+    if rect == s.trigger { return false }
+    s.trigger = rect
+    s.menu.open
+}
+
+fn patterns(mut v: ui.View<Msg>, s: State, width: f32, height: f32, margin: f32, top: f32) {
+    if !s.menu.open { return }
+    let w = std.num.clamp<f32>(width-40.0,180.0,250.0)
+    // Before a host supplies its first measured frame, allow for the
+    // second transport row at the same breakpoint used by transport().
+    let wrap = if width-2.0*margin < WRAP_WIDTH { 57.0f32 } else { 0.0f32 }
+    let anchor = s.trigger ?? ui.Rect { x:margin, y:top+148.0+wrap, w:180.0, h:32.0 }
+    let below = anchor.y + anchor.h + 6.0
+    // On short windows open beside the button when there is room.
+    let rows = 0u64
+    let largest = 0u64
+    for g in 0u64..s.groups.len() {
+        let start = s.groups[g]
+        rows += 1
+        largest = std.num.max<u64>(largest,group_end(s,g)-start)
+    }
+    let needed = 52.0f32 + rows.to_f32()*38.0 + largest.to_f32()*32.0
+    let beside = height-below < needed && anchor.x+anchor.w+6.0+w+8.0 <= width
+    let x = if beside { anchor.x+anchor.w+6.0 } else { anchor.x }
+    let above = !beside && height-below < anchor.y && height-below < 200.0
+    let y = if beside { std.num.clamp<f32>(anchor.y,8.0,std.num.max<f32>(8.0,height-needed)) }
+            else if above { 8.0 }
+            else { std.num.clamp<f32>(below,8.0,std.num.max<f32>(8.0,height-144.0)) }
+    let bottom = if above { height-anchor.y+6.0 } else { 8.0f32 }
+    let h = std.num.clamp<f32>(height-y-bottom-28.0,80.0,needed-32.0)
+    let config = ui.kit.PopoverConfig { width:w, max_height:h+28.0, side:if above { .Bottom } else { .Top }, align:.Start }
+    ui.kit.popover(mut v,"patterns",s.menu.open,.Dark,config,.Close) { mut v =>
+        // The modal blocks window shortcuts, so keep transport available here too.
+        v.key(.Space,ui.Mods {},play(s.model.snapshot))
+        // Keep the kit's scroll offset local to a single opening. When the
+        // window grows, return to a regular column with no retained offset.
+        let key = "list${s.opening}"
+        if h < needed-32.0 {
+            v.scroll(key,ui.Box { h:.Hug, max_h:h }) { mut v => groups(mut v,s) }
+        } else {
+            v.col(key,ui.Box {}) { mut v => groups(mut v,s) }
+        }
+    }
+    // The kit aligns to its frame. Inset only that frame so the backdrop
+    // still covers the whole window and handles clicks outside the menu.
+    let frame = ui.key("window").child("patterns").child("frame")
+    if v.decl.find(frame) is .Some(i) {
+        v.decl.pad[i.to_u64()] = ui.Insets { left:x, top:y, bottom }
+    }
+}
+
+fn groups(mut v: ui.View<Msg>, s: State) {
+    for g in 0u64..s.groups.len() {
+        let start = s.groups[g]
+        let first = s.catalog.presets[start]
+        let title = first.group.clone()
+        ui.kit.accordion_section(mut v,"group$g",title,g,s.sections,.Dark,.Group(g)) { mut v =>
+            for i in start..group_end(s,g) {
+                let p = s.catalog.presets[i]
+                ui.kit.radio_row(mut v,"preset${p.id}",p.name,p.id == s.model.snapshot.preset,.Choose(p.id),.Dark)
+            }
+        }
+    }
+}

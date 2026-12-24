@@ -1,0 +1,133 @@
+namespace panel
+
+// Layout and drag hit testing share the offsets of all visible steps.
+@derive(Copy)
+struct Grid {
+    steps: u32 = 16
+    first: u64 = 0
+    end: u64 = 16
+    x: [f32;16] = [0.0f32;16]
+    group: [u32;16] = [0u32;16]
+    gap: f32
+    pad: f32
+    row_gap: f32 = 6.0
+    height: f32
+    voice: f32
+    mixer: bool
+}
+
+fn grid_for(s: State, width: f32, height: f32) -> Grid {
+    let mixer = width >= 800.0
+    let voice = if mixer { 294.0f32 } else if width >= 530.0 { 104.0f32 } else { 64.0f32 }
+    let gap = if width < 540.0 { 2.0f32 } else { 4.0f32 }
+    let h = std.num.clamp<f32>((height-412.0)/8.0,30.0,54.0)
+    let g = Grid { gap, pad:0.0, height:h, voice, mixer }
+    for j in 0u64..16u64 { g.group[j] = j.to_u32()/4 }
+    let space = width-voice-gap*2.0
+    // Show whole pads only. Reserve the largest group gap budget across
+    // windows so the pad count is constant while the timeline moves.
+    let minimum = if width < 760.0 { 36.0f32 } else { 28.0f32 }
+    let visible = std.num.min<u64>(g.end,std.num.max<f32>(1.0,(space+gap)/(minimum+gap)).to_u64())
+    while visible > 0 {
+        let breaks = 0u32
+        for start in 0u64..(g.end-visible+1) {
+            breaks = std.num.max<u32>(breaks,g.group[start+visible-1]-g.group[start])
+        }
+        g.pad = (space-gap*((visible-1).to_f32()+2.0*breaks.to_f32()))/visible.to_f32()
+        if g.pad >= minimum || visible == 1 { break }
+        visible -= 1
+    }
+    let limit = g.end-visible
+    g.first = std.num.min<u64>(s.first,limit)
+    if s.follow && !s.holding {
+        let pos = if s.step < 0 { 0u64 } else { std.num.min<u64>(g.end-1,s.step.to_u64()) }
+        g.first = 0
+        while pos >= g.first+visible {
+            let next = g.first+visible
+            while next > g.first && !boundary(g,next) { next -= 1 }
+            if next == g.first { next += visible }
+            g.first = std.num.min<u64>(next,limit)
+        }
+    }
+    g.end = g.first+visible
+    if width < 690.0 {
+        let top = std.num.clamp<f32>((height-790.0)/2.0,8.0,72.0)
+        g.height = std.num.clamp<f32>((height-top-446.0)/8.0,30.0,54.0)
+    }
+    for j in g.first..g.end {
+        g.x[j] = (j-g.first).to_f32()*(g.pad+gap)+(g.group[j]-g.group[g.first]).to_f32()*gap*2.0
+    }
+    g
+}
+
+// Keep the pad under a finger stable while playback advances.
+pub fn hold(mut s: State, width: f32, active: bool) {
+    if active { s.first = grid_for(s,width-2.0*margin_for(width),800.0).first }
+    s.holding = active
+}
+
+pub fn shift(mut s: State, width: f32, delta: i32) {
+    if s.menu.open { return }
+    let g = grid_for(s,width-2.0*margin_for(width),800.0)
+    let last = g.steps.to_u64()-(g.end-g.first)
+    if last == 0 { return }
+    s.first = std.num.clamp<i32>(g.first.to_i32()+delta,0,last.to_i32()).to_u64()
+    s.follow = false
+}
+
+fn boundary(g: Grid, j: u64) -> bool { j == 0 || g.group[j] != g.group[j-1] }
+
+fn offset(mut v: ui.View<Msg>, g: Grid, j: u64) {
+    if j > g.first {
+        let w = g.x[j]-g.x[j-1]-g.pad
+        v.spacer("space$j",px(w),px(1.0))
+    }
+}
+
+fn paint(g: Grid, row: u32, j: u64, ev: ui.DragEvent) -> Option<Msg> {
+    if ev.kind == .Start { return .Some(edit(.BeginPaint { pad:row*16+j.to_u32() })) }
+    if ev.kind != .Move { return .Some(edit(.EndDrag)) }
+    let x = ev.x-ev.rect.x+g.x[j]
+    let y = ev.y-ev.rect.y+row.to_f32()*(g.height+g.row_gap)
+    if y < 0.0 || y >= 8.0*(g.height+g.row_gap) { return .None }
+    let target = (y/(g.height+g.row_gap)).to_u32()
+    if y-target.to_f32()*(g.height+g.row_gap) > g.height { return .None }
+    for col in g.first..g.end {
+        if x >= g.x[col] && x < g.x[col]+g.pad {
+            return .Some(edit(.Paint { pad:target*16+col.to_u32() }))
+        }
+    }
+    .None
+}
+
+test "regular grouping and cross-row strokes use the same grid" {
+    let s = initial()
+    let g = grid_for(s,1202.0,764.0)
+    assert g.pad == 51.0 && g.x[15] == 849.0
+    let ev = ui.DragEvent { kind:.Move,x:850.0,y:51.0,start_x:0.0,start_y:0.0,
+        dx:850.0,dy:51.0,rect:ui.Rect { x:0.0,y:0.0,w:51.0,h:44.0 } }
+    assert paint(g,0,0,ev) is .Some(.Send(.Edit { command:.Paint { pad:31 } }))
+}
+
+test "follow keeps every subdivision visible and a manual pan holds its position" {
+    let s = initial()
+    for width in [300.0f32,370.0,740.0,1200.0] {
+        s.follow = true
+        let first = grid_for(s,width,800.0)
+        for step in 0u64..16u64 {
+            s.step = step.to_i32()
+            let g = grid_for(s,width,800.0)
+            assert g.first <= step && step < g.end
+            assert g.pad == first.pad && g.end-g.first == first.end-first.first
+            assert g.x[g.end-1]+g.pad+g.voice+2.0*g.gap <= width+0.01
+        }
+        s.step = 0
+        assert grid_for(s,width,800.0).first == 0
+    }
+    shift(mut s,390.0,65)
+    assert !s.follow
+    let manual = grid_for(s,370.0,800.0)
+    s.step = 12
+    assert grid_for(s,370.0,800.0).first == manual.first
+    assert grid_for(s,1200.0,800.0).end == 16
+}

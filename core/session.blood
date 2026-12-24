@@ -1,0 +1,215 @@
+namespace core
+
+// Only flat values cross the lifetime boundary between WASM calls. Audio
+// resources stay in the host. Slots 0–7 hold the synthesized voices.
+@repr(C)
+@derive(Copy, Eq, std.Json)
+pub struct Channel {
+    mask: u32 = 0
+    sample: u32 = 0
+    volume: f64 = 1.0
+    pan: f64 = 0.0
+    mute: bool = false
+    solo: bool = false
+}
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct Song {
+    division: u32 = 16
+    bpm: f64 = 116.0
+    swing: f64 = 0.0
+    tracks: [Channel; 8] = [Channel {}; 8]
+}
+
+// Logical entry zero is the oldest retained state. The cursor splits undo
+// and redo. Runtime flags live outside the history of musical edits.
+@repr(C)
+@derive(Copy)
+struct Workspace {
+    versions: [Song; 65] = [Song {}; 65]
+    first: u64 = 0
+    cursor: u64 = 0
+    last: u64 = 0
+}
+
+@repr(C)
+pub struct Session {
+    history: Workspace = Workspace {}
+    master: f64 = 0.82
+    playing: bool = false
+    brush: u32 = 0
+    slider: u32 = 0
+}
+
+fn slot(s: Workspace, i: u64) -> u64 { (s.first + i) % 65 }
+fn latest(s: Workspace) -> Song { s.versions[slot(s, s.cursor)] }
+fn current(s: Session) -> Song { latest(s.history) }
+
+fn end_drag(mut s: Session) {
+    s.brush = 0
+    s.slider = 0
+}
+
+fn reset_workspace(mut s: Workspace, song: Song) {
+    s.first = 0
+    s.last = 0
+    s.cursor = 0
+    s.versions[0] = song
+}
+
+fn commit_edit(mut s: Workspace, song: Song, merge: bool) {
+    if !merge {
+        if s.cursor == 64 {
+            s.first = (s.first+1) % 65
+        } else {
+            s.cursor += 1
+        }
+        s.last = s.cursor
+    }
+    let at = slot(s, s.cursor)
+    s.versions[at] = song
+}
+
+// The eight masks identify the pattern within a cycle. Timing, samples
+// and mixer edits are independent of the notes on the board.
+fn matches_pattern(song: Song, p: Preset) -> bool {
+    for i in 0u64..8u64 {
+        if song.tracks[i].mask != p.masks[i] { return false }
+    }
+    true
+}
+
+fn matching_preset(song: Song) -> u32 {
+    let c = catalog()
+    for i in 0u64..c.presets.len() {
+        if matches_pattern(song, c.presets[i]) { return c.presets[i].id }
+    }
+    CUSTOM
+}
+
+fn apply_preset(mut song: Song, p: Preset) {
+    song.bpm = p.bpm.to_f64()
+    song.swing = p.swing
+    song.division = p.division
+    for i in 0u64..8u64 {
+        song.tracks[i].mask = p.masks[i]
+    }
+}
+
+fn default_song() -> Song {
+    let volumes: [f64; 8] = [0.95,0.64,0.5,0.46,0.54,0.45,0.57,0.76]
+    let pans: [f64; 8] = [0.0,0.0,-0.22,0.2,0.1,-0.38,0.32,0.0]
+    let song = Song {}
+    for i in 0u64..8u64 {
+        song.tracks[i].sample = i.to_u32()
+        song.tracks[i].volume = volumes[i]
+        song.tracks[i].pan = pans[i]
+    }
+    let c = catalog()
+    for i in 0u64..c.presets.len() {
+        if c.presets[i].id == 0 { apply_preset(mut song, c.presets[i]); break }
+    }
+    song
+}
+
+fn reset_session(mut s: Session, drums: Song, master: f64) {
+    reset_workspace(mut s.history, drums)
+    s.master = master
+    s.playing = false
+    end_drag(mut s)
+}
+
+pub fn new_session(mut s: Session) {
+    reset_session(mut s, default_song(), 0.82)
+}
+
+@derive(Copy, std.Json)
+pub enum Command {
+    Preset { id: u32 }, Clear, Undo, Redo, Play, Stop,
+    BeginPaint { pad: u32 }, Paint { pad: u32 }, BeginSlider, EndDrag,
+    Mute { track: u32 }, Solo { track: u32 },
+    Volume { track: u32, value: f64 }, Pan { track: u32, value: f64 },
+    Master { value: f64 }, Swing { value: f64 }, Tempo { value: f64 },
+    Division { value: u32 },
+    LoadSample { track: u32, sample: u32 }
+}
+
+@derive(std.Json)
+pub struct Snapshot {
+    preset: u32, division: u32,
+    bpm: f64, swing: f64, master: f64, tracks: Vec<Channel>,
+    playing: bool, undo: u64, redo: u64
+}
+
+pub fn snapshot(s: Session) -> Snapshot {
+    let p = current(s)
+    let tracks = Vec.new<Channel>()
+    for i in 0u64..8u64 { tracks.push(p.tracks[i]) }
+    let cursor = s.history.cursor
+    Snapshot { preset:matching_preset(p),
+        division:p.division, bpm:p.bpm, swing:p.swing, master:s.master,
+        tracks:move tracks, playing:s.playing, undo:cursor, redo:s.history.last-cursor }
+}
+
+@export("gb_session_size")
+pub fn session_size() -> u32 { std.mem.size_of<Session>().to_u32() }
+
+@export("gb_session_init")
+pub fn session_init(mut s: Session) { new_session(mut s) }
+
+@export("gb_snapshot")
+pub fn session_snapshot(s: Session, mut out: [u8]) -> u32 {
+    copy_bytes(std.json.encode(snapshot(s)), mut out)
+}
+
+// A host can release imported PCM as soon as its last retained version is gone.
+@export("gb_uses_sample")
+pub fn uses_sample(s: Session, id: u32) -> u32 {
+    if retained(s.history, id) { 1 } else { 0 }
+}
+
+fn retained(s: Workspace, id: u32) -> bool {
+    for j in 0u64..(s.last+1) {
+        let at = slot(s, j)
+        for i in 0u64..8u64 {
+            if s.versions[at].tracks[i].sample == id { return true }
+        }
+    }
+    false
+}
+
+// Build a complete candidate before touching either the cursor or playback.
+fn open_song(mut s: Session, data: [u8], samples: [u32]) -> i32 {
+    if samples.len() != 8 { return -1 }
+    let saved = std.json.decode_bytes<SavedMusic>(data) ?? return -1
+    restore_song(mut s, saved, samples)
+}
+
+fn restore_song(mut s: Session, saved: SavedMusic, samples: [u32]) -> i32 {
+    let song = Song {}
+    let result = decode_song(mut song, saved, samples)
+    if result < 0 { return result }
+    reset_session(mut s, song, saved.master)
+    1
+}
+
+fn decode_song(mut song: Song, saved: SavedMusic, samples: [u32]) -> i32 {
+    let validation = validate_music(saved, catalog())
+    if validation < 0 { return validation }
+    song = Song {
+        division:saved.division, bpm:saved.bpm, swing:saved.swing }
+    for i in 0u64..8u64 {
+        if samples[i] != 0 && samples[i] < 8 { return -1 }
+        let stock = i.to_u32()
+        let t = saved.tracks[i]
+        song.tracks[i] = Channel { mask:t.mask, volume:t.volume, pan:t.pan,
+            mute:t.mute, solo:t.solo, sample:if samples[i] == 0 { stock } else { samples[i] } }
+    }
+    1
+}
+
+@export("gb_open_song")
+pub fn export_open_song(mut s: Session, data: [u8], samples: [u32]) -> i32 {
+    open_song(mut s, data, samples)
+}

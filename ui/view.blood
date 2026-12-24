@@ -1,0 +1,161 @@
+namespace panel
+
+@derive(std.Json)
+pub struct Model {
+    snapshot: core.Snapshot
+    names: Vec<str>
+    info: str
+}
+
+@derive(Copy, std.Json)
+pub enum Action {
+    Edit { command: core.Command }, Start { command: core.Command },
+    Save, Open, Export, Audition { track: u32 }, Pick { track: u32 }
+}
+
+@derive(Copy)
+pub enum Msg {
+    Send(Action), Seek(u64), Follow(u64), Menu, Group(u64), Close, Choose(u32), Tap(u32), Slide(core.Command, bool), Tempo(i32), FinishTempo(bool), Unflash(u32), Ignore
+}
+
+pub struct State {
+    model: Model
+    catalog: core.Catalog
+    step: i32 = -1
+    phase: f32 = 0.0
+    first: u64 = 0
+    follow: bool = true
+    holding: bool = false
+    draft: i32 = -1
+    flash: i32 = -1
+    menu: ui.kit.PopoverState = ui.kit.PopoverState {}
+    opening: u64 = 0
+    trigger: Option<ui.Rect> = .None
+    groups: Vec<u64>
+    sections: ui.kit.AccordionState
+    pending: Vec<Action> = []
+}
+
+pub fn initial() -> State {
+    let session = core.Session {}
+    core.new_session(mut session)
+    let c = core.catalog()
+    let model = Model { snapshot:core.snapshot(session), names:c.voices.clone(), info:"" }
+    // Each group starts at a catalog index. Preset IDs have gaps.
+    let groups = Vec.new<u64>()
+    for i in 0u64..c.presets.len() {
+        if i == 0 || c.presets[i].group != c.presets[i-1].group { groups.push(i) }
+    }
+    let sections = ui.kit.AccordionState.new(groups.len(),.Single,true)
+    State { model:move model, catalog:move c, groups:move groups, sections }
+}
+
+pub fn State.cursor(mut s: State, step: i32, phase: f32) {
+    s.step = step
+    s.phase = phase
+}
+
+pub fn State.update(mut s: State, move model: Model) -> bool {
+    if model.names.len() != 8 || model.snapshot.tracks.len() != 8 { return false }
+    if !model.snapshot.playing { s.step = -1 }
+    s.model = move model
+    true
+}
+
+fn edit(move command: core.Command) -> Msg { .Send(.Edit { command: move command }) }
+
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Send(a) => {
+            if a is .Audition { track } {
+                s.flash = track.to_i32()
+                cmds.after(std.time.millis(120),.Unflash(track))
+            }
+            s.pending.push(a)
+        }
+        .Unflash(track) => { if s.flash == track.to_i32() { s.flash = -1 } }
+        .Seek(first) => { s.first = first; s.follow = false }
+        .Follow(first) => { s.first = first; s.follow = !s.follow }
+        .Menu => {
+            s.opening += 1
+            s.menu.set_open(true)
+            let list = ui.key("window").child("patterns").child("frame").child("middle")
+                .child("panel").child("list${s.opening}")
+            let group = selected_group(s)
+            let _ = s.sections.open(group)
+            cmds.focus(list.child("group$group").child("header").child("action"))
+        }
+        .Group(group) => { let _ = s.sections.toggle(group) }
+        .Close => {
+            s.menu.close()
+            cmds.focus(picker_id())
+        }
+        .Choose(id) => {
+            // Keep Space on transport after either pointer or keyboard selection.
+            cmds.focus(ui.key("window").child("root").child("body").child("transport").child("main").child("play"))
+            s.menu.close()
+            s.pending.push(.Edit { command:.Preset { id } })
+        }
+        .Tap(pad) => {
+            s.pending.push(.Edit { command:.BeginPaint { pad } })
+            s.pending.push(.Edit { command:.EndDrag })
+        }
+        .Slide(command, start) => {
+            if start { s.pending.push(.Edit { command:.BeginSlider }) }
+            s.pending.push(.Edit { command })
+        }
+        .Tempo(n) => { s.draft = n }
+        .FinishTempo(commit) => {
+            let n = s.draft
+            s.draft = -1
+            if commit && n >= core.tempo_min().to_i32() && n <= core.tempo_max().to_i32() { s.pending.push(.Edit { command:.Tempo { value:n.to_f64() } }) }
+        }
+        .Ignore => {}
+    }
+    move cmds
+}
+
+fn margin_for(width: f32) -> f32 {
+    if width < 760.0 { 10.0f32 } else { std.num.clamp<f32>((width-1200.0)/2.0,24.0,10000.0) }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let width = v.width()
+    let height = v.height()
+    let narrow = width < 760.0
+    let margin = margin_for(width)
+    let inner = width-2.0*margin
+    let top = std.num.clamp<f32>((height-790.0)/2.0,8.0,72.0)
+    let bg = fill(mut v,0x121417,0.0)
+    v.stack("window",ui.Box.fill()) { mut v =>
+        v.scroll("root",ui.Box { h:.Fill, style:bg }) { mut v =>
+            v.col("body",ui.Box { pad:ui.Insets.xy(margin,top), gap:12.0 }) { mut v =>
+                header(mut v,narrow)
+                let grid = grid_for(s,inner,height)
+                transport(mut v,s,inner,grid)
+                toolbar(mut v,s,inner)
+                sequencer(mut v,s,inner,grid)
+                text(mut v,"info",clip(s.model.info,(inner/7.0).to_u64()),.Fill,11.0)
+            }
+        }
+        patterns(mut v,s,width,height,margin,top)
+    }
+    if s.menu.open { return }
+    v.key(.Space,ui.Mods {},play(s.model.snapshot))
+    v.key(.Char { ch:'z' },ui.Mods { cmd:true },edit(.Undo))
+    v.key(.Char { ch:'z' },ui.Mods { cmd:true, shift:true },edit(.Redo))
+    for track in 0u32..8u32 {
+        v.key(.Char { ch:'1'+track },ui.Mods {},.Send(.Audition { track }))
+    }
+}
+
+// Exercise the same callbacks without WASM, a browser, or the web backend.
+test "headless activation sends the transport command through the shared scene" {
+    let s = initial()
+    let scene = ui.Scene.open<Msg>(1024,1200.0,820.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)
+    let play_id = ui.key("window").child("root").child("body").child("transport").child("main").child("play")
+    scene.input_with(mut s,.Activate { id:play_id },draw,on)
+    assert s.pending.len() == 1 && s.pending[0] is .Start { command:.Play }
+}

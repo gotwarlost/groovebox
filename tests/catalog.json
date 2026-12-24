@@ -1,0 +1,20 @@
+[
+  {"id":0,"group":"Pulse","name":"Night drive","bpm":116,"swing":0.12,"division":16,"masks":[4369,4112,43690,17476,4112,2050,32768,16713]},
+  {"id":1,"group":"Pulse","name":"Broken beat","bpm":132,"swing":0.08,"division":16,"masks":[17697,4240,48827,64,4112,1032,33280,8513]},
+  {"id":2,"group":"Pulse","name":"Half time","bpm":142,"swing":0.1,"division":16,"masks":[1153,256,22357,32,256,32784,16388,2113]},
+  {"id":4,"group":"Rock","name":"Classic rock","bpm":112,"swing":0,"division":16,"masks":[257,4112,21845,0,0,0,0,0]},
+  {"id":5,"group":"Rock","name":"Driving rock","bpm":136,"swing":0,"division":16,"masks":[1349,4112,5461,16384,0,0,0,0]},
+  {"id":6,"group":"Rock","name":"Punk rock","bpm":178,"swing":0,"division":16,"masks":[18761,4112,4369,17476,0,0,32768,0]},
+  {"id":7,"group":"Blues","name":"Chicago shuffle","bpm":104,"swing":0.3333333333333333,"division":8,"masks":[4369,4112,21845,0,0,16448,0,0]},
+  {"id":8,"group":"Blues","name":"Slow blues","bpm":68,"swing":0.3333333333333333,"division":8,"masks":[321,4112,5461,16384,0,0,1024,0]},
+  {"id":9,"group":"Blues","name":"Texas shuffle","bpm":128,"swing":0.28,"division":8,"masks":[1285,4112,21845,0,0,1028,16384,0]},
+  {"id":10,"group":"Jazz","name":"Jazz swing","bpm":154,"swing":0.3333333333333333,"division":8,"masks":[1025,64,4112,16705,0,4096,0,0]},
+  {"id":11,"group":"Jazz","name":"Fast swing","bpm":204,"swing":0.19,"division":8,"masks":[16385,1028,4112,16705,0,256,0,0]},
+  {"id":12,"group":"Jazz","name":"Bossa nova","bpm":132,"swing":0,"division":16,"masks":[16705,0,21845,0,0,4161,0,0]},
+  {"id":13,"group":"Funk & soul","name":"Funk pocket","bpm":98,"swing":0.16,"division":16,"masks":[17993,4112,40285,16384,0,8320,0,0]},
+  {"id":14,"group":"Funk & soul","name":"Soul backbeat","bpm":108,"swing":0.08,"division":16,"masks":[1345,4112,21845,0,4112,0,32768,0]},
+  {"id":15,"group":"Funk & soul","name":"Disco","bpm":122,"swing":0,"division":16,"masks":[4369,4112,4369,17476,4112,0,0,18761]},
+  {"id":16,"group":"More grooves","name":"Reggae one drop","bpm":76,"swing":0.12,"division":8,"masks":[256,0,37137,17476,0,256,0,17476]},
+  {"id":17,"group":"More grooves","name":"Boom bap","bpm":88,"swing":0.24,"division":16,"masks":[1545,4112,21845,0,0,32896,0,513]},
+  {"id":18,"group":"More grooves","name":"House","bpm":124,"swing":0,"division":16,"masks":[4369,0,34952,17476,4112,16960,0,17476]}
+]

@@ -1,0 +1,76 @@
+namespace core
+
+// Match the version 1 exporter's signed PCM conversion, including truncation
+// toward zero. Promote the sample before multiplying as the JS caller did.
+fn pcm16(x: f32) -> u16 {
+    let value = (std.num.clamp<f64>(x.to_f64(), -1.0, 1.0) * 32767.0).to_i32()
+    (value & 65535).to_u16()
+}
+
+fn wav_header(mut out: [u8], rate: u32, bytes: u32) {
+    std.bytes.store_u32_le_slice(mut out, 0, 0x46464952) // RIFF
+    std.bytes.store_u32_le_slice(mut out, 4, bytes + 36)
+    std.bytes.store_u32_le_slice(mut out, 8, 0x45564157) // WAVE
+    std.bytes.store_u32_le_slice(mut out, 12, 0x20746d66) // fmt
+    std.bytes.store_u32_le_slice(mut out, 16, 16)
+    std.bytes.store_u16_le_slice(mut out, 20, 1)
+    std.bytes.store_u16_le_slice(mut out, 22, 2)
+    std.bytes.store_u32_le_slice(mut out, 24, rate)
+    std.bytes.store_u32_le_slice(mut out, 28, rate*4)
+    std.bytes.store_u16_le_slice(mut out, 32, 4)
+    std.bytes.store_u16_le_slice(mut out, 34, 16)
+    std.bytes.store_u32_le_slice(mut out, 36, 0x61746164) // data
+    std.bytes.store_u32_le_slice(mut out, 40, bytes)
+}
+
+// A zero-length output queries the exact size. Render a local copy so the
+// transport and any ringing voices in the caller are unchanged.
+pub fn bounce(source: Engine, bank: [f32], mut out: [u8]) -> u32 {
+    let e = source
+    let frames = std.f64.round(e.rate * seconds(e.tempo)).to_u64()
+    let size = 44 + 4*frames
+    if out.len() < size { return size.to_u32() }
+    wav_header(mut out, e.rate.to_u32(), (4*frames).to_u32())
+    stop(mut e)
+    play(mut e)
+    let l = [0.0f32; 1024]
+    let r = [0.0f32; 1024]
+    let events = [0u32; 2048]
+    let at = 0u64
+    while at < frames {
+        let n = std.num.min<u64>(1024, frames-at)
+        let _ = render(mut e, bank, mut l[..n], mut r[..n], mut events)
+        for i in 0u64..n {
+            let offset = 44 + (at+i)*4
+            std.bytes.store_u16_le_slice(mut out, offset, pcm16(l[i]))
+            std.bytes.store_u16_le_slice(mut out, offset+2, pcm16(r[i]))
+        }
+        at += n
+    }
+    size.to_u32()
+}
+
+@export("gb_wav")
+pub fn export_wav(e: Engine, bank: [f32], mut out: [u8]) -> u32 {
+    bounce(e, bank, mut out)
+}
+
+test "PCM16 preserves signed truncation at both extremes" {
+    assert pcm16(-1.0) == 32769 && pcm16(1.0) == 32767
+    assert pcm16(-0.5) == 49153 && pcm16(0.5) == 16383
+    assert pcm16(0.0) == 0
+}
+
+test "a WAV bounce starts at zero and leaves the source cursor alone" {
+    let e = Engine { rate: 48000.0, tempo: 1920.0, playing: 1, remaining: 23.0 }
+    e.tracks[0] = Track { mask: 1, length: 1, left: 1.0, right: 0.0 }
+    let bank = [1.0f32; 8]
+    let bytes = [0u8; 24044]
+    assert bounce(e, bank, mut bytes[..0]) == 24044
+    assert bounce(e, bank, mut bytes) == 24044
+    assert std.bytes.load_u32_le(bytes, 24) == 48000
+    assert std.bytes.load_u32_le(bytes, 40) == 24000
+    assert std.bytes.load_u16_le(bytes, 44) > 0
+    assert std.bytes.load_u16_le(bytes, 46) == 0
+    assert e.remaining == 23.0 && e.playing == 1
+}

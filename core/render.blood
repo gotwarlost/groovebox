@@ -1,0 +1,96 @@
+namespace core
+
+// Lambert's continued fraction for tanh through denominator 23, evaluated
+// as two polynomials to avoid 12 divisions. Keep the library path for peaks.
+fn clip(x: f64) -> f64 {
+    if std.f64.abs(x) > 2.0 { return std.f64.tanh(x) }
+    let z = x*x
+    let num = 316234143225.0 + z * (45831035250.0 + z * (1571349780.0 + z * (18378360.0 + z * (75075.0 + z * (78.0)))))
+    let den = 316234143225.0 + z * (151242416325.0 + z * (9820936125.0 + z * (192972780.0 + z * (1351350.0 + z * (3003.0 + z * (1.0))))))
+    x * num / den
+}
+
+// Trigger in descending order so a closed hat wins simultaneous hits.
+fn advance(mut e: Engine) {
+    for k in 0u64..8u64 {
+        let i = 7u64 - k
+        if active(e.tracks[i].mask, e.step) { hit(mut e, i.to_u32()) }
+    }
+    let phase = if e.division == 8 { e.step / 2 } else { e.step }
+    e.remaining += frames(e.rate, e.tempo, e.swing, phase.to_i32())
+    e.step = (e.step + 1) % 16
+    // Carry fractional frames across callbacks, snapping only numerical noise.
+    let nearest = std.f64.round(e.remaining)
+    if std.f64.abs(e.remaining - nearest) < 0.00000001 { e.remaining = nearest }
+}
+
+fn accumulate(mut track: Track, bank: [f32], mut left: [f32], mut right: [f32]) {
+    if track.pos >= track.length { return }
+    let start = track.pos.to_u64()
+    let n = std.num.min<u64>((track.length - track.pos).to_u64(), left.len())
+    let src = bank[start..start+n]
+    for i in 0u64..n {
+        left[i] += src[i] * track.left
+        right[i] += src[i] * track.right
+    }
+    track.pos += n.to_u32()
+}
+
+// Caller provides disjoint planar outputs and one event slot per possible step.
+// Each event records the step and its frame offset inside this block.
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+pub fn render(mut e: Engine, bank: [f32], mut left: [f32], mut right: [f32], mut events: [u32]) -> u32 {
+    let at = 0u64
+    let count = 0u64
+    while at < left.len() {
+        if e.playing != 0 && e.remaining <= 0.0 {
+            events[count*2] = e.step
+            events[count*2+1] = at.to_u32()
+            count += 1
+            advance(mut e)
+        }
+        let size = left.len() - at
+        if e.playing != 0 {
+            size = std.num.min<u64>(size, std.f64.ceil(e.remaining).to_u64())
+        }
+        let end = at + size
+        for j in at..end {
+            left[j] = 0.0
+            right[j] = 0.0
+        }
+        let stride = bank.len()/8
+        for i in 0u64..8u64 {
+            accumulate(mut e.tracks[i], bank[i*stride..(i+1)*stride], mut left[at..end], mut right[at..end])
+        }
+        for j in at..end {
+            left[j] = clip(left[j].to_f64() * e.master).to_f32()
+            right[j] = clip(right[j].to_f64() * e.master).to_f32()
+        }
+        at = end
+        if e.playing != 0 { e.remaining -= size.to_f64() }
+    }
+    count.to_u32()
+}
+
+test "clip follows tanh across zero, both crossover points and peaks" {
+    for i in 0u64..16001u64 {
+        let x = i.to_f64() / 2000.0 - 4.0
+        assert std.f64.abs(clip(x) - std.f64.tanh(x)) < 0.000000000001
+    }
+}
+
+test "a step can fall inside a callback and stop clears sounding voices" {
+    let e = Engine { remaining: 3.0, playing: 1 }
+    e.tracks[0] = Track { pos: 1, length: 1, mask: 1, left: 1.0, right: 0.0 }
+    let bank: [f32; 8] = [1.0f32; 8]
+    let l: [f32; 8] = [0.0f32; 8]
+    let r: [f32; 8] = [0.0f32; 8]
+    let events: [u32; 2] = [0u32; 2]
+    assert render(mut e, bank, mut l, mut r, mut events) == 1
+    assert events[0] == 0 && events[1] == 3
+    assert l[2] == 0.0 && l[3] > 0.7 && r[3] == 0.0 && l[4] == 0.0
+    hit(mut e, 0)
+    stop(mut e)
+    assert render(mut e, bank, mut l, mut r, mut events) == 0
+    assert l[0] == 0.0 && l[3] == 0.0
+}

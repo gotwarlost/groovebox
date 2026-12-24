@@ -1,0 +1,92 @@
+namespace core
+
+@export("gb_frames")
+pub fn export_frames(rate: f64, bpm: f64, swing: f64, step: i32) -> f64 {
+    frames(rate, bpm, swing, step)
+}
+
+@export("gb_voice")
+pub fn export_voice(id: i32, rate: f64, mut out: [f32]) {
+    voice(id, rate, mut out)
+}
+
+@export("gb_mix")
+pub fn export_mix(samples: [f32], start: u32, left: f32, right: f32, mut stereo: [f32]) {
+    mix(samples, start, left, right, mut stereo)
+}
+
+@export("gb_size")
+pub fn export_engine_size() -> u32 {
+    engine_size()
+}
+
+@export("gb_init")
+pub fn export_init(mut e: Engine, rate: f64) {
+    init(mut e, rate)
+}
+
+@export("gb_sample")
+pub fn export_sample(mut e: Engine, id: u32, length: u32) {
+    sample(mut e, id, length)
+}
+
+@export("gb_play")
+pub fn export_play(mut e: Engine) {
+    play(mut e)
+}
+
+@export("gb_stop")
+pub fn export_stop(mut e: Engine) {
+    stop(mut e)
+}
+
+@export("gb_hit")
+pub fn export_hit(mut e: Engine, id: u32) {
+    hit(mut e, id)
+}
+
+@export("gb_seconds")
+pub fn export_seconds(bpm: f64) -> f64 {
+    seconds(bpm)
+}
+
+@export("gb_set")
+pub fn export_configure(mut e: Engine, bpm: f64,
+                 division: u32, swing: f64, master: f64, controls: [f64]) {
+    configure(mut e, bpm, division, swing, master, controls)
+}
+
+// After a worklet block, this is the exact distance to the next onset,
+// including swing, subdivisions and fractional-frame carry.
+@export("gb_remaining")
+pub fn export_remaining(e: Engine) -> f64 {
+    e.remaining
+}
+
+@export("gb_render")
+pub fn export_render(mut e: Engine, bank: [f32], mut left: [f32], mut right: [f32], mut events: [u32]) -> u32 {
+    render(mut e, bank, mut left, mut right, mut events)
+}
+
+@export("gb_validate_music")
+pub fn export_validate_music(bytes: [u8]) -> i32 { read_music(bytes) }
+
+@export("gb_paint")
+pub fn export_paint(mask: u32, beats: u32, step: u32, enabled: u32) -> u32 {
+    paint(mask, beats, step, enabled != 0)
+}
+
+@export("gb_active")
+pub fn export_active(mask: u32, step: u32) -> u32 {
+    if active(mask, step) { 1 } else { 0 }
+}
+
+@export("gb_catalog")
+pub fn export_catalog(mut out: [u8]) -> u32 {
+    copy_bytes(std.json.encode(catalog()), mut out)
+}
+
+@export("gb_bpm")
+pub fn export_bpm(input: f64) -> u32 {
+    clamp_tempo(input).to_u32()
+}

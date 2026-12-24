@@ -1,0 +1,10 @@
+Package {
+    name: "browser"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["gb_*", "open_surface", "step_surface", "close_surface", "read_surface_*", "edit_surface"] }
+    deps: [
+        Dep { name: "panel" }
+        Dep { name: "ui.web", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

@@ -1,0 +1,122 @@
+namespace core
+
+// Project files contain only portable song data and embedded mono f32 PCM.
+// Runtime sample handles, transport, history and the catalog are never saved.
+const FILE_LIMIT: u64 = 48000000
+const SAMPLE_BYTES: u64 = 48000 * 10 * 4
+
+@derive(std.Json)
+struct FileProject {
+    version: u32
+    state: SavedMusic
+    samples: Vec<Option<str>>
+}
+
+fn valid_pcm(data: [u8]) -> bool {
+    if data.len() == 0 || data.len() > SAMPLE_BYTES || data.len() % 4 != 0 { return false }
+    for i in 0u64..(data.len()/4) {
+        if !std.f32.from_bits(std.bytes.load_u32_le(data, i*4)).is_finite() { return false }
+    }
+    true
+}
+
+// The in-memory resource bridge has one (name bytes, PCM bytes) length
+// pair per channel. Payloads follow in row order without padding.
+fn encode_workspace(song: Song, master: f64, sizes: [u32], payload: [u8], mut at: u64) -> Option<FileProject> {
+    let tracks = Vec.new<SavedTrack>()
+    let samples = Vec.new<Option<str>>()
+    for i in 0u64..8u64 {
+        let t = song.tracks[i]
+        let mid = at + sizes[2*i].to_u64()
+        let end = mid + sizes[2*i+1].to_u64()
+        if end > payload.len() { return .None }
+        let name = std.text.from_utf8_slice(payload[at..mid]) ?? return .None
+        tracks.push(SavedTrack { name:move name, mask:t.mask, volume:t.volume, pan:t.pan, mute:t.mute, solo:t.solo })
+        if t.sample < 8 {
+            if mid != end { return .None }
+            samples.push(.None)
+        } else {
+            let pcm = payload[mid..end]
+            if !valid_pcm(pcm) { return .None }
+            samples.push(.Some(std.enc.base64_str(pcm, .Standard)))
+        }
+        at = end
+    }
+    let state = SavedMusic { preset:matching_preset(song), master,
+        division:song.division, bpm:song.bpm,
+        swing:song.swing, tracks:move tracks }
+    .Some(FileProject { version:1, state:move state, samples:move samples })
+}
+
+@export("gb_project_sample")
+pub fn project_sample(s: Session, row: u32) -> u32 {
+    if row >= 8 { return 0 }
+    current(s).tracks[row.to_u64()].sample
+}
+
+fn write_project(s: Session, sizes: [u32], payload: [u8], mut out: [u8]) -> i32 {
+    if sizes.len() != 16 { return -1 }
+    let at = 0u64
+    let file = encode_workspace(current(s), s.master, sizes, payload, mut at) ?? return -4
+    if at != payload.len() { return -1 }
+    let encoded = std.json.encode(file)
+    if encoded.len() > FILE_LIMIT { return -5 }
+    copy_bytes(encoded, mut out).to_i32()
+}
+
+fn decode_samples(state: SavedMusic, samples: Vec<Option<str>>, base: u32, mut ids: [u32],
+                  mut sizes: [u32], mut payload: [u8], mut at: u64) -> i32 {
+    if samples.len() != 8 || state.tracks.len() != 8 { return -1 }
+    for i in 0u64..8u64 {
+        sizes[i*2] = 0
+        sizes[i*2+1] = 0
+        if samples[i] is .Some(encoded) {
+            if encoded.len() > SAMPLE_BYTES/3*4 { return -4 }
+            let name = state.tracks[i].name
+            if at + name.len() > payload.len() { return -1 }
+            sizes[i*2] = copy_bytes(name, mut payload[at..])
+            at += name.len()
+            let n = std.enc.base64_decode_into(encoded, .Standard, mut payload[at..]) ?? return -4
+            if !valid_pcm(payload[at..at+n]) { return -4 }
+            ids[i] = base + i.to_u32()
+            sizes[i*2+1] = n.to_u32()
+            at += n
+        }
+    }
+    1
+}
+
+fn read_project(mut s: Session, data: [u8], base: u32, mut sizes: [u32], mut payload: [u8]) -> i32 {
+    if data.len() > FILE_LIMIT { return -5 }
+    if sizes.len() != 16 || base < 8 || base > 4294967288u32 { return -1 }
+    for i in 0u64..16u64 { sizes[i] = 0 }
+    let at = 0u64
+    let file = std.json.decode_bytes<FileProject>(data) ?? return -1
+    if file.version != 1 { return -1 }
+    let ids = [0u32; 8]
+    let result = decode_samples(file.state, file.samples, base, mut ids, mut sizes, mut payload, mut at)
+    if result < 0 { return result }
+    restore_song(mut s, file.state, ids)
+}
+
+@export("gb_project_limit")
+pub fn project_limit() -> u32 { FILE_LIMIT.to_u32() }
+
+@export("gb_project_write")
+pub fn export_write_project(s: Session, sizes: [u32], data: [u8], mut out: [u8]) -> i32 {
+    write_project(s, sizes, data, mut out)
+}
+
+@export("gb_project_read")
+pub fn export_read_project(mut s: Session, data: [u8], base: u32, mut sizes: [u32], mut payload: [u8]) -> i32 {
+    read_project(mut s, data, base, mut sizes, mut payload)
+}
+
+test "PCM validation rejects incomplete frames and non-finite floats" {
+    let good = [0u8, 0, 128, 63]
+    let infinity = [0u8, 0, 128, 127]
+    let nan = [0u8, 0, 192, 127]
+    assert valid_pcm(good)
+    assert !valid_pcm(good[..0]) && !valid_pcm(good[..3])
+    assert !valid_pcm(infinity) && !valid_pcm(nan)
+}

@@ -1,0 +1,97 @@
+namespace core
+
+@repr(C)
+@derive(Copy)
+pub struct Track {
+    mask: u32 = 0
+    pos: u32 = 0
+    length: u32 = 0
+    left: f32 = 0.0
+    right: f32 = 0.0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Engine {
+    tracks: [Track; 8] = [Track {}; 8]
+    rate: f64 = 48000.0
+    tempo: f64 = 120.0
+    master: f64 = 1.0
+    swing: f64 = 0.0
+    remaining: f64 = 0.0
+    division: u32 = 16
+    step: u32 = 0
+    playing: u32 = 0
+}
+
+pub fn engine_size() -> u32 { std.mem.size_of<Engine>().to_u32() }
+
+pub fn init(mut e: Engine, rate: f64) {
+    e = Engine { rate }
+}
+
+// Samples live in a host-provided bank. Each track has one equal-width slot.
+pub fn sample(mut e: Engine, id: u32, length: u32) {
+    let i = id.to_u64()
+    e.tracks[i].length = length
+    e.tracks[i].pos = length
+}
+
+fn rewind(mut e: Engine) {
+    e.step = 0
+    e.remaining = 0.0
+    for i in 0u64..8u64 {
+        e.tracks[i].pos = e.tracks[i].length
+    }
+}
+
+pub fn play(mut e: Engine) { e.playing = 1 }
+
+pub fn stop(mut e: Engine) {
+    e.playing = 0
+    rewind(mut e)
+}
+
+pub fn hit(mut e: Engine, id: u32) {
+    e.tracks[id.to_u64()].pos = 0
+    if id == 2 { e.tracks[3].pos = e.tracks[3].length }
+}
+
+pub fn seconds(bpm: f64) -> f64 {
+    240.0 / bpm
+}
+
+// Each channel supplies a mask, volume, pan, mute and solo.
+pub fn configure(mut e: Engine, bpm: f64,
+                 division: u32, swing: f64, master: f64, controls: [f64]) {
+    if controls.len() != 40 { return }
+    e.tempo = bpm
+    e.division = division
+    e.swing = swing
+    e.master = master
+    let solo = false
+    for i in 0u64..8u64 {
+        if controls[i*5+4] != 0.0 { solo = true }
+    }
+    for i in 0u64..8u64 {
+        let k = i*5
+        let silent = controls[k+3] != 0.0 || (solo && controls[k+4] == 0.0)
+        let gain = if silent { 0.0 } else { controls[k+1] * 0.93 }
+        let angle = (1.0 + controls[k+2]) * 3.141592653589793 / 4.0
+        e.tracks[i].mask = controls[k].to_u32()
+        e.tracks[i].left = (gain * std.f64.cos(angle)).to_f32()
+        e.tracks[i].right = (gain * std.f64.sin(angle)).to_f32()
+    }
+}
+
+test "a bar lasts four beats" {
+    assert seconds(120.0) == 2.0
+}
+
+test "closed hat chokes open hat" {
+    let e = Engine {}
+    sample(mut e, 3, 500)
+    hit(mut e, 3)
+    hit(mut e, 2)
+    assert e.tracks[3].pos == 500
+}

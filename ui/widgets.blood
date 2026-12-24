@@ -1,0 +1,114 @@
+namespace panel
+
+const LIME: u32 = 0xd2fc69
+const INK: u32 = 0x151719
+const WHITE: u32 = 0xf3f4f6
+const MUTED: u32 = 0xadb2bd
+const SURFACE: u32 = 0x202226
+const BUTTON: u32 = 0x35383f
+const DARK: u32 = 0x17191c
+
+fn rgb(n: u32) -> ui.Color { ui.Color.from_rgb(n, 1.0) }
+fn px(pt: f32) -> ui.Sizing { .Fixed { pt } }
+fn fill(mut v: ui.View<Msg>, color: u32, radius: f32) -> ui.StyleId {
+    v.style(ui.Style { bg:.Some(rgb(color)), radius })
+}
+
+fn text(mut v: ui.View<Msg>, key: str, label: str, width: ui.Sizing, size: f32,
+        color: u32 = MUTED, align: ui.TextAlign = .Left, face: u8 = ui.FACE_MONO) {
+    let style = v.style(ui.Style { color:.Some(rgb(color)), font:ui.Font.aligned(size, face, align) })
+    v.text_box(key, label, width, px(size + 6.0), style)
+}
+
+fn button(mut v: ui.View<Msg>, key: str, label: str, w: ui.Sizing, h: f32, msg: Msg,
+          bg: u32 = BUTTON, fg: u32 = WHITE, size: f32 = 13.0, enabled: bool = true) {
+    let base = rgb(bg)
+    let style = v.style(ui.Style { bg:.Some(base), color:.Some(rgb(fg)), radius:6.0,
+        hover_bg:.Some(ui.Color.mix_srgb(base, rgb(WHITE), 0.13)),
+        pressed_bg:.Some(ui.Color.mix_srgb(base, rgb(LIME), 0.35)),
+        font:ui.Font.aligned(size, ui.FACE_SEMIBOLD, .Center),
+        pad:ui.Insets.all(0.0), opacity:if enabled { 1.0 } else { 0.44 } })
+    v.button_box(key,label,w,px(h),style,if enabled { msg } else { .Ignore })
+    if !enabled { v.describe(ui.DISABLED, "") }
+}
+
+fn select_state(mut v: ui.View<Msg>, active: bool) {
+    v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+}
+
+fn percent(value: f64) -> i32 { std.f64.floor(value * 100.0 + 0.5).to_i32() }
+fn digits(n: u32) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+@derive(Copy, Eq)
+enum Fader { Volume(u32), Pan(u32), Master, Swing, Tempo }
+
+fn change(f: Fader, n: i32) -> core.Command {
+    let value = n.to_f64() / 100.0
+    match f {
+        .Volume(track) => .Volume { track, value }
+        .Pan(track) => .Pan { track, value }
+        .Master => .Master { value }
+        .Swing => .Swing { value }
+        .Tempo => .Tempo { value:n.to_f64() }
+    }
+}
+
+fn fraction(n: i32, low: i32, high: i32) -> f32 {
+    (n-low).to_f32() / (high-low).to_f32()
+}
+
+fn slider_value(x: f32, low: i32, high: i32) -> i32 {
+    low + std.f32.round(x * (high-low).to_f32()).to_i32()
+}
+
+test "tempo scales round trip every integer" {
+    let low = core.tempo_min().to_i32()
+    let high = core.tempo_max().to_i32()
+    for n in low..(high+1) {
+        assert slider_value(fraction(n,low,high),low,high) == n
+    }
+}
+
+fn fader(mut v: ui.View<Msg>, key: str, name: str, f: Fader, level: f64, width: f32, color: u32) {
+    let low = if f is .Pan(_) { -100i32 } else { 0i32 }
+    let high = if f == .Swing { 45i32 } else { 100i32 }
+    let n = percent(level)
+    if f is .Tempo {
+        low = core.tempo_min().to_i32()
+        high = core.tempo_max().to_i32()
+        n = level.to_i32()
+    }
+    let ratio = fraction(n,low,high)
+    let left = ratio * (width-12.0)
+    let plate = fill(mut v, 0x52565e, 2.0)
+    let accent = fill(mut v, color, 2.0)
+    let thumb = fill(mut v, color, 6.0)
+    v.stack(key, ui.Box { w:px(width), h:px(26.0), align:.Center }) { mut v =>
+        v.col("rail",ui.Box { h:px(26.0),justify:.Center }) { mut v =>
+            v.row("line", ui.Box { w:px(width), h:px(4.0), style:plate }) { mut v =>
+                v.rect("progress",ui.Box { w:px(left+6.0), h:px(4.0), style:accent })
+            }
+        }
+        v.col("handle",ui.Box { h:px(26.0),justify:.Center }) { mut v =>
+            v.row("knob",ui.Box { w:px(width), h:px(12.0) }) { mut v =>
+                v.spacer("offset",px(left),px(1.0))
+                v.rect("thumb",ui.Box { w:px(12.0), h:px(12.0), style:thumb })
+            }
+        }
+        let clear = v.style(ui.Style { bg:.Some(ui.Color.clear()), color:.Some(ui.Color.clear()),
+            pad:ui.Insets.all(0.0), font:ui.Font.sized(1.0,ui.FACE_REGULAR) })
+        v.button_box("control","$name $n",px(width),px(26.0),clear,edit(change(f,if n == high { if f is .Tempo { high } else { low } } else { n+1 })))
+        v.on_key(.Left,ui.Mods {},edit(change(f,if n > low { n-1 } else { low })))
+        v.on_key(.Right,ui.Mods {},edit(change(f,if n < high { n+1 } else { high })))
+        if f is .Tempo {
+            v.on_key(.Left,ui.Mods { shift:true },edit(change(f,std.num.max<i32>(low,n-10))))
+            v.on_key(.Right,ui.Mods { shift:true },edit(change(f,std.num.min<i32>(high,n+10))))
+        }
+        v.on_drag(|ev| {
+            if ev.kind == .Cancel || ev.kind == .End { return .Some(edit(.EndDrag)) }
+            let x = if f is .Tempo { std.num.clamp<f32>((ev.ratio_x()*width-6.0)/(width-12.0),0.0,1.0) } else { ev.ratio_x() }
+            let next = slider_value(x,low,high)
+            .Some(.Slide(change(f,next), ev.kind == .Start))
+        })
+    }
+}

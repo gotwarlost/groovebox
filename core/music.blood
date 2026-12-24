@@ -1,0 +1,84 @@
+namespace core
+
+fn copy_bytes(text: [u8], mut out: [u8]) -> u32 {
+    if out.len() >= text.len() {
+        for i in 0u64..text.len() { out[i] = text[i] }
+    }
+    text.len().to_u32()
+}
+
+pub fn marked(t: Channel, step: u32) -> bool {
+    active(t.mask,step)
+}
+
+fn set_step(mut t: Channel, step: u32, enabled: bool) {
+    t.mask = paint(t.mask,16,step,enabled)
+}
+
+pub fn active(mask: u32, step: u32) -> bool {
+    step < 32 && (mask & (1u32 << step)) != 0
+}
+
+pub fn paint(mask: u32, beats: u32, step: u32, enabled: bool) -> u32 {
+    if step >= 32 || step >= (if beats == 0 { 16u32 } else { beats }) { return mask }
+    let bit = 1u32 << step
+    if enabled { mask | bit } else { mask & (0xffffffffu32 ^ bit) }
+}
+
+@derive(std.Json)
+struct SavedTrack {
+    name: str
+    mask: u32
+    volume: f64
+    pan: f64
+    mute: bool
+    solo: bool
+}
+
+@derive(std.Json)
+struct SavedMusic {
+    preset: u32
+    division: u32 = 16
+    bpm: f64
+    master: f64
+    swing: f64
+    tracks: Vec<SavedTrack>
+}
+
+pub fn tempo_min() -> u32 { 50 }
+pub fn tempo_max() -> u32 { 220 }
+
+fn clamp_tempo(value: f64) -> f64 {
+    std.f64.round(std.num.clamp<f64>(value,tempo_min().to_f64(),tempo_max().to_f64()))
+}
+
+fn validate_music(s: SavedMusic, c: Catalog) -> i32 {
+    if s.tracks.len() != 8 || s.bpm < tempo_min().to_f64() || s.bpm > tempo_max().to_f64() ||
+       s.master < 0.0 || s.master > 1.0 || s.swing < 0.0 || s.swing > 0.45 ||
+       (s.division != 8 && s.division != 16) { return -1 }
+    let found = s.preset == CUSTOM
+    for i in 0u64..c.presets.len() {
+        if c.presets[i].id == s.preset { found = true }
+    }
+    if !found { return -2 }
+    for i in 0u64..8u64 {
+        let t = s.tracks[i]
+        if t.mask > 65535 { return -3 }
+        if t.pan < -1.0 || t.pan > 1.0 || t.volume < 0.0 || t.volume > 1.0 { return -1 }
+    }
+    0
+}
+
+fn read_music(bytes: [u8]) -> i32 {
+    let s = std.json.decode_bytes<SavedMusic>(bytes) ?? return -1
+    validate_music(s, catalog())
+}
+
+test "painting and erasing preserve every other column" {
+    let initial = hits([1, 3, 5])
+    assert paint(initial, 7, 6, true) == hits([1, 3, 5, 7])
+    assert paint(initial, 7, 7, true) == initial
+    assert paint(initial, 7, 2, false) == hits([1, 5])
+    assert paint(initial, 0, 15, true) == hits([1, 3, 5, 16])
+    assert !active(initial, 32)
+}

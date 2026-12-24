@@ -1,0 +1,15 @@
+{
+  "name": "groovebox",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "sh build.sh && sh panel.sh && node dist.mjs",
+    "start": "node server.mjs",
+    "test": "node test.mjs",
+    "smoke": "PORT=0 node smoke.mjs"
+  },
+  "devDependencies": { "playwright-core": "1.66.1" },
+  "optionalDependencies": { "@ryoppippi/zig-darwin-arm64": "0.13.0" }
+}

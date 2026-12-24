@@ -1,0 +1,124 @@
+namespace core
+
+test "history retains 64 edits, branches after undo and ignores playback" {
+    let s = Session {}
+    new_session(mut s)
+    for i in 0u64..80u64 {
+        assert dispatch(mut s, .Tempo { value: 50.0 + i.to_f64() }) == 1
+    }
+    assert s.history.cursor == 64 && s.history.last == 64
+    assert dispatch(mut s, .Play) == 1
+    for i in 0u64..64u64 {
+        assert dispatch(mut s, .Undo) == 1
+        assert current(s).bpm == 128.0 - i.to_f64()
+    }
+    assert s.playing && dispatch(mut s, .Undo) == 0
+    assert dispatch(mut s, .Redo) == 1
+    assert current(s).bpm == 66.0
+    assert dispatch(mut s, .Tempo { value: 66.0 }) == 0
+    assert dispatch(mut s, .Redo) == 1
+    assert dispatch(mut s, .Solo { track: 4 }) == 1
+    assert dispatch(mut s, .Redo) == 0
+    assert dispatch(mut s, .Undo) == 1
+    assert !current(s).tracks[4].solo && current(s).bpm == 67.0
+}
+
+test "one gesture makes one history entry" {
+    let s = Session {}
+    new_session(mut s)
+    let initial = current(s)
+    assert dispatch(mut s, .BeginPaint { pad: 0 }) == 1
+    assert dispatch(mut s, .Paint { pad: 4 }) == 1
+    assert dispatch(mut s, .Paint { pad: 4 }) == 0
+    assert dispatch(mut s, .EndDrag) == 0
+    assert dispatch(mut s, .Paint { pad: 8 }) == 0
+    assert current(s).tracks[0].mask == 0x1100 && s.history.cursor == 1
+    assert dispatch(mut s, .BeginSlider) == 0
+    assert dispatch(mut s, .Pan { track: 7, value: 0.2 }) == 1
+    assert dispatch(mut s, .Pan { track: 7, value: -0.5 }) == 1
+    assert dispatch(mut s, .EndDrag) == 0
+    assert s.history.cursor == 2 && current(s).tracks[7].pan == -0.5
+    assert dispatch(mut s, .Undo) == 1
+    assert current(s).tracks[7].pan == initial.tracks[7].pan
+    assert dispatch(mut s, .Undo) == 1
+    assert current(s) == initial
+}
+
+test "sample references survive preset changes, undo and redo" {
+    let s = Session {}
+    new_session(mut s)
+    assert dispatch(mut s, .LoadSample { track: 1, sample: 27 }) == 1
+    assert dispatch(mut s, .Preset { id: 20 }) == -1
+    assert dispatch(mut s, .Preset { id: 4 }) == 1
+    assert dispatch(mut s, .Undo) == 1
+    assert uses_sample(s,27) == 1
+    assert current(s).tracks[0].sample == 0 && current(s).tracks[1].sample == 27
+    assert dispatch(mut s, .Undo) == 1
+    assert current(s).tracks[1].sample == 1
+    assert dispatch(mut s, .Redo) == 1
+    assert current(s).tracks[1].sample == 27
+}
+
+test "reselecting the current groove preserves edits and redo during playback" {
+    let s = Session {}
+    new_session(mut s)
+    assert dispatch(mut s, .Play) == 1
+    for id in [4u32,5] {
+        assert dispatch(mut s, .Preset { id }) == 1
+        assert dispatch(mut s, .Tempo { value: 143.0 }) == 1
+        if id == 4 {
+            assert dispatch(mut s, .Swing { value: 0.31 }) == 1
+            assert dispatch(mut s, .Division { value: 8 }) == 1
+        }
+        assert dispatch(mut s, .Mute { track: 0 }) == 1
+        assert dispatch(mut s, .Undo) == 1
+        let before = current(s)
+        let cursor = s.history.cursor
+        assert dispatch(mut s, .Preset { id }) == 0
+        assert current(s) == before && s.playing && s.history.cursor == cursor
+        assert dispatch(mut s, .Redo) == 1
+    }
+}
+
+test "restoring a pad recognizes every groove without loading defaults" {
+    let s = Session {}
+    new_session(mut s)
+    let c = catalog()
+    for i in 0u64..c.presets.len() {
+        let id = c.presets[i].id
+        dispatch(mut s, .Preset { id:id })
+        dispatch(mut s, .Tempo { value:143.0 })
+        let before = current(s)
+        assert dispatch(mut s, .BeginPaint { pad:7*16 }) == 1
+        dispatch(mut s, .EndDrag)
+        assert snapshot(s).preset == CUSTOM
+        assert dispatch(mut s, .BeginPaint { pad:7*16 }) == 1
+        dispatch(mut s, .EndDrag)
+        assert snapshot(s).preset == id
+        assert dispatch(mut s, .Preset { id:id }) == 0
+        assert current(s) == before
+        assert dispatch(mut s, .Undo) == 1
+        assert snapshot(s).preset == CUSTOM
+        assert dispatch(mut s, .Redo) == 1
+        assert snapshot(s).preset == id
+    }
+}
+
+test "drawing another groove from scratch recognizes it at the current tempo" {
+    let s = Session {}
+    new_session(mut s)
+    let c = catalog()
+    let target = c.presets[1]
+    dispatch(mut s, .Clear)
+    dispatch(mut s, .Tempo { value:143.0 })
+    for row in 0u64..8u64 {
+        for step in 0u32..16u32 {
+            if (target.masks[row] & (1u32 << step)) != 0 {
+                assert dispatch(mut s, .BeginPaint { pad:row.to_u32()*16 + step }) == 1
+                dispatch(mut s, .EndDrag)
+            }
+        }
+    }
+    assert snapshot(s).preset == target.id
+    assert current(s).bpm == 143.0
+}

@@ -1,0 +1,215 @@
+namespace panel
+
+fn clip(name: str, limit: u64) -> str {
+    if name.len() <= limit { return name.clone() }
+    "${name[0u64..name.floor_char_boundary(limit-1)]}…"
+}
+
+// Count the four sixteenth notes within each beat. Step numbers stay
+// available for editing and the accessible pad names keep their indices.
+fn drum_count(step: u32) -> str {
+    let part = step % 4
+    if part == 0 { "${step/4+1}" }
+    else if part == 1 { "e" }
+    else if part == 2 { "&" }
+    else { "a" }
+}
+
+test "drum count starts a new beat every four steps" {
+    assert drum_count(0) == "1" && drum_count(4) == "2" && drum_count(8) == "3"
+    assert drum_count(12) == "4" && drum_count(13) == "e"
+    assert drum_count(14) == "&" && drum_count(15) == "a"
+}
+
+fn headings(mut v: ui.View<Msg>, s: State, g: Grid) {
+    v.row("numbers",ui.Box { align:.Center }) { mut v =>
+        if g.mixer {
+            text(mut v,"channels","VOICE",px(184.0),10.0)
+            text(mut v,"level","LEVEL",px(63.0),10.0,MUTED,.Center)
+            text(mut v,"pan","PAN",px(47.0),10.0,MUTED,.Center)
+            v.spacer("gutter",px(2.0*g.gap),px(1.0))
+        } else { text(mut v,"channels","VOICE",px(g.voice+g.gap*2.0),10.0) }
+        for j in g.first..g.end {
+            offset(mut v,g,j)
+            let first = boundary(g,j)
+            v.col_ix(j,ui.Box { w:px(g.pad),gap:1.0 }) { mut v =>
+                let accent = if s.step == j.to_i32() { LIME } else if first { WHITE } else { MUTED }
+                text(mut v,"count",drum_count(j.to_u32()),.Fill,if first { 14.0 } else { 12.0 },
+                    accent,.Center,ui.FACE_SEMIBOLD)
+                text(mut v,"beat",digits(j.to_u32()+1),.Fill,11.0,if s.step == j.to_i32() { LIME } else { MUTED },.Center)
+            }
+        }
+    }
+}
+
+fn voice(mut v: ui.View<Msg>, name: str, track: u32, color: u32, width: f32, height: f32, flash: i32) {
+    let lit = flash == track.to_i32()
+    button(mut v,"voice",clip(name,(width/7.5).to_u64()),px(width),height,
+        .Send(.Audition { track }),if lit { color } else { DARK },if lit { INK } else { color },12.0)
+}
+
+fn symbol(mut v: ui.View<Msg>, key: str, icon: str, label: str, msg: Msg, color: u32, active: bool) {
+    let style = v.style(ui.Style { bg:.Some(rgb(if active { color } else { BUTTON })),
+        color:.Some(ui.Color.clear()),font:ui.Font.sized(1.0,ui.FACE_REGULAR),radius:5.0,
+        hover_bg:.Some(rgb(if active { WHITE } else { 0x50545bu32 })),pad:ui.Insets.all(0.0) })
+    v.stack(key,ui.Box { w:px(24.0),h:px(26.0) }) { mut v =>
+        v.button_box("button",label,px(24.0),px(26.0),style,msg)
+        if key != "load" { select_state(mut v,active) }
+        v.col("glyph",ui.Box { h:px(26.0),justify:.Center }) { mut v =>
+            text(mut v,"icon",icon,.Fill,12.0,if active { INK } else { WHITE },.Center)
+        }
+    }
+}
+
+fn channel(mut v: ui.View<Msg>, s: Model, track: u32, color: u32, height: f32, flash: i32) {
+    let t = s.snapshot.tracks[track.to_u64()]
+    let name = s.names[track.to_u64()]
+    v.row("channel",ui.Box { w:px(294.0),gap:5.0,align:.Center,h:px(height) }) { mut v =>
+        voice(mut v,name,track,color,92.0,height,flash)
+        symbol(mut v,"load","↑","Load sample for $name",.Send(.Pick { track }),BUTTON,false)
+        symbol(mut v,"mute","M","Mute $name",edit(.Mute { track }),0xfcb775,t.mute)
+        symbol(mut v,"solo","S","Solo $name",edit(.Solo { track }),LIME,t.solo)
+        fader(mut v,"volume","$name volume",.Volume(track),t.volume,58.0,color)
+        fader(mut v,"pan","$name pan",.Pan(track),t.pan,47.0,color)
+    }
+}
+
+fn pads(mut v: ui.View<Msg>, s: State, g: Grid, row: u32, color: u32, solo: bool) {
+    let t = s.model.snapshot.tracks[row.to_u64()]
+    let dim = t.mute || (solo && !t.solo)
+    let name = s.model.names[row.to_u64()]
+    let fade = 1.0f32-s.phase
+    for j in g.first..g.end {
+        offset(mut v,g,j)
+        let active = core.marked(t,j.to_u32())
+        let hit = active && !dim && s.step == j.to_i32()
+        let base = if active { color } else if g.group[j]%2 == 0 { 0x34373du32 } else { 0x40434au32 }
+        let shade = if hit { ui.Color.mix_srgb(rgb(base),rgb(WHITE),0.48*fade*fade) } else { rgb(base) }
+        let style = v.style(ui.Style { bg:.Some(shade),color:.Some(ui.Color.clear()),
+            radius:if g.pad < 24.0 { 3.0 } else { 6.0 }, pad:ui.Insets.all(0.0),
+            opacity:if dim { 0.36 } else { 1.0 },font:ui.Font.sized(1.0,ui.FACE_REGULAR),
+            hover_bg:.Some(ui.Color.mix_srgb(shade,rgb(WHITE),0.18)) })
+        let label = "$name step ${j+1}"
+        v.button_box("pad$j",label,px(g.pad),px(g.height),style,.Tap(row*16+j.to_u32()))
+        select_state(mut v,active)
+        v.on_drag(|ev| { paint(g,row,j,ev) })
+    }
+}
+
+// The same viewport drives the range, heading and pad hit tests.
+fn navigation(mut v: ui.View<Msg>, g: Grid, width: f32, follow: bool) {
+    let n = g.end-g.first
+    let last = g.steps.to_u64()-n
+    if last == 0 { return }
+    let back = if g.first > n { g.first-n } else { 0u64 }
+    let next = std.num.min<u64>(g.end,last)
+    let rail = std.num.max<f32>(48.0,width-64.0-72.0-24.0)
+    let size = std.num.max<f32>(22.0,rail*n.to_f32()/g.steps.to_f32())
+    let travel = rail-size
+    let left = travel*g.first.to_f32()/last.to_f32()
+    let track = fill(mut v,0x35383f,4.0)
+    let thumb = fill(mut v,if follow { LIME } else { WHITE },4.0)
+    v.row("navigation",ui.Box { gap:8.0,align:.Center }) { mut v =>
+        button(mut v,"follow","Follow",px(64.0),32.0,.Follow(g.first),
+            if follow { LIME } else { BUTTON },if follow { INK } else { WHITE },12.0)
+        select_state(mut v,follow)
+        button(mut v,"previous","‹",px(36.0),32.0,.Seek(back),BUTTON,WHITE,20.0,g.first>0)
+        v.stack("range",ui.Box { w:px(rail),h:px(32.0),align:.Center }) { mut v =>
+            v.col("center",ui.Box { h:px(32.0),justify:.Center }) { mut v =>
+                v.row("track",ui.Box { w:px(rail),h:px(8.0),style:track }) { mut v =>
+                    v.spacer("offset",px(left),px(1.0))
+                    v.rect("thumb",ui.Box { w:px(size),h:px(8.0),style:thumb })
+                }
+            }
+            let clear = v.style(ui.Style { bg:.Some(ui.Color.clear()),color:.Some(ui.Color.clear()),
+                pad:ui.Insets.all(0.0),font:ui.Font.sized(1.0,ui.FACE_REGULAR) })
+            v.button_box("scroll","Timeline ${g.first+1}–${g.end} of ${g.steps}",px(rail),px(32.0),clear,.Seek(next))
+            v.on_key(.Left,ui.Mods {},.Seek(if g.first>0 { g.first-1 } else { 0u64 }))
+            v.on_key(.Right,ui.Mods {},.Seek(std.num.min<u64>(g.first+1,last)))
+            v.on_drag(|ev| {
+                if ev.kind == .Cancel || ev.kind == .End { return .None }
+                let x = std.num.clamp<f32>(ev.ratio_x()*rail-size/2.0,0.0,travel)
+                .Some(.Seek(std.f32.round(x/travel*last.to_f32()).to_u64()))
+            })
+        }
+        button(mut v,"next","›",px(36.0),32.0,.Seek(next),BUTTON,WHITE,20.0,g.first<last)
+    }
+}
+
+fn sequencer(mut v: ui.View<Msg>, s: State, width: f32, g: Grid) {
+    let colors = [0xd0f771u32,0xf6a776,0x79d8c7,0x76bcf7,0xee94ad,0xc7a0fa,0xffd176,0x97a7ff]
+    let solo = false
+    for i in 0u64..8u64 { if s.model.snapshot.tracks[i].solo { solo = true } }
+    v.row("meter",ui.Box { gap:6.0,align:.Center }) { mut v =>
+        text(mut v,"cycle","4/4   ·   16 STEPS",.Fill,11.0)
+        if width < 580.0 { division(mut v,s.model.snapshot) }
+    }
+    navigation(mut v,g,width,s.follow)
+    draw_grid(mut v,s,g,colors,solo)
+    if !g.mixer {
+        text(mut v,"mix","MIXER                  LEVEL    PAN",.Fill,11.0)
+        v.col("mixer",ui.Box { gap:4.0 }) { mut v =>
+            for i in 0u64..8u64 {
+                v.row_ix(i,ui.Box {}) { mut v => channel(mut v,s.model,i.to_u32(),colors[i],34.0,s.flash) }
+            }
+        }
+    }
+    if width >= 800.0 {
+        text(mut v,"help","Space  Play / stop    Enter  Toggle pad    1–8  Trigger    Drag to paint    ↑ Load sample    M / S  Mute / solo",.Fill,11.0)
+    }
+}
+
+fn draw_grid(mut v: ui.View<Msg>, s: State, g: Grid, colors: [u32;8], solo: bool) {
+    v.col("grid",ui.Box { gap:g.row_gap }) { mut v =>
+        headings(mut v,s,g)
+        let height = 8.0*g.height+7.0*g.row_gap
+        v.stack("lanes",ui.Box { h:px(height) }) { mut v =>
+            v.col("tracks",ui.Box { gap:g.row_gap }) { mut v =>
+                for i in 0u64..8u64 {
+                    v.row_ix(i,ui.Box { h:px(g.height),align:.Center }) { mut v =>
+                        if g.mixer { channel(mut v,s.model,i.to_u32(),colors[i],g.height,s.flash) }
+                        else { voice(mut v,s.model.names[i],i.to_u32(),colors[i],g.voice,g.height,s.flash) }
+                        v.spacer("gutter",px(g.gap*2.0),px(1.0))
+                        pads(mut v,s,g,i.to_u32(),colors[i],solo)
+                    }
+                }
+            }
+            if playhead(g,s.step,s.phase) is .Some(x) {
+                let ink = fill(mut v,0xffffff,1.0)
+                v.row("cursor",ui.Box { h:px(height) }) { mut v =>
+                    v.spacer("offset",px(x),px(1.0))
+                    v.rect("line",ui.Box { w:px(2.0),h:px(height),style:ink })
+                }
+            }
+        }
+    }
+}
+
+// Compute from the same visible columns used for painting. At a page edge
+// finish at the last pad, then start at the new page's actual onset.
+fn playhead(g: Grid, step: i32, phase: f32) -> Option<f32> {
+    if step < 0 { return .None }
+    let j = step.to_u64()
+    if j < g.first || j >= g.end { return .None }
+    let start = g.x[j]
+    let end = if j+1 < g.end { g.x[j+1] } else { start+g.pad-2.0 }
+    .Some(g.voice+2.0*g.gap+start+(end-start)*phase)
+}
+
+test "playhead crosses gaps, follows page turns and hides outside the viewport" {
+    let s = initial()
+    let g = grid_for(s,370.0,844.0)
+    assert playhead(g,-1,0.0) is .None
+    let left = g.voice+2.0*g.gap
+    assert playhead(g,0,0.0) == .Some(left)
+    assert playhead(g,3,1.0) == playhead(g,4,0.0)
+    let next = g.end.to_i32()
+    assert playhead(g,next,0.5) is .None
+    s.step = next
+    let page = grid_for(s,370.0,844.0)
+    assert page.first > 0 && playhead(page,0,0.0) is .None
+    let x = left+page.x[g.end]+(page.x[g.end+1]-page.x[g.end])*0.5
+    assert playhead(page,next,0.5) == .Some(x)
+    s.step = 0
+    assert playhead(grid_for(s,370.0,844.0),0,0.0) == .Some(left)
+}

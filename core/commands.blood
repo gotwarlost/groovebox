@@ -1,0 +1,119 @@
+namespace core
+
+// Result codes: rejected (-1), unchanged (0), or changed (1).
+pub fn dispatch(mut s: Session, command: Command) -> i32 {
+    let song = current(s)
+    let merge = false
+    let slider = false
+    match command {
+        .Play => { s.playing = true; return 1 }
+        .Stop => { s.playing = false; return 1 }
+        .Undo => {
+            end_drag(mut s)
+            if s.history.cursor == 0 { return 0 }
+            s.history.cursor -= 1
+            return 1
+        }
+        .Redo => {
+            end_drag(mut s)
+            if s.history.cursor == s.history.last { return 0 }
+            s.history.cursor += 1
+            return 1
+        }
+        .EndDrag => { end_drag(mut s); return 0 }
+        .BeginSlider => { end_drag(mut s); s.slider = 1; return 0 }
+        .BeginPaint { pad } => {
+            if pad >= 128 { return -1 }
+            end_drag(mut s)
+            let stride = 16u32
+            let row = (pad / stride).to_u64()
+            s.brush = if marked(song.tracks[row], pad % stride) { 1 } else { 2 }
+            stroke(mut song, pad, s.brush)
+        }
+        .Paint { pad } => {
+            if s.brush == 0 || pad >= 128 { return 0 }
+            stroke(mut song, pad, s.brush)
+            merge = true
+        }
+        .Preset { id } => {
+            let c = catalog()
+            let found = false
+            for i in 0u64..c.presets.len() {
+                if c.presets[i].id == id {
+                    if matches_pattern(song, c.presets[i]) { return 0 }
+                    apply_preset(mut song, c.presets[i])
+                    found = true
+                    break
+                }
+            }
+            if !found { return -1 }
+        }
+        .Clear => {
+            for i in 0u64..8u64 { song.tracks[i].mask = 0 }
+        }
+        .Mute { track } => {
+            if track >= 8 { return -1 }
+            let i = track.to_u64()
+            song.tracks[i].mute = !song.tracks[i].mute
+        }
+        .Solo { track } => {
+            if track >= 8 { return -1 }
+            let i = track.to_u64()
+            song.tracks[i].solo = !song.tracks[i].solo
+        }
+        .Volume { track, value } => {
+            if track >= 8 || value < 0.0 || value > 1.0 { return -1 }
+            song.tracks[track.to_u64()].volume = value
+            slider = true
+        }
+        .Pan { track, value } => {
+            if track >= 8 || value < -1.0 || value > 1.0 { return -1 }
+            song.tracks[track.to_u64()].pan = value
+            slider = true
+        }
+        .Master { value } => {
+            if value < 0.0 || value > 1.0 { return -1 }
+            if s.master == value { return 0 }
+            s.master = value
+            return 1
+        }
+        .Swing { value } => {
+            if value < 0.0 || value > 0.45 { return -1 }
+            song.swing = value
+            slider = true
+        }
+        .Tempo { value } => { song.bpm = clamp_tempo(value); slider = true }
+        .Division { value } => {
+            if (value != 8 && value != 16) { return -1 }
+            song.division = value
+        }
+        .LoadSample { track, sample } => {
+            if track >= 8 || sample < 8 { return -1 }
+            song.tracks[track.to_u64()].sample = sample
+            s.playing = false
+        }
+    }
+    if !(command is .BeginPaint { .. } || command is .Paint { .. }) {
+        s.brush = 0
+        if !slider { s.slider = 0 }
+    }
+    if song == current(s) { return 0 }
+    if slider && s.slider != 0 {
+        merge = s.slider == 2
+        s.slider = 2
+    }
+    commit_edit(mut s.history, song, merge)
+    1
+}
+
+fn stroke(mut song: Song, pad: u32, brush: u32) {
+    let stride = 16u32
+    let row = (pad / stride).to_u64()
+    set_step(mut song.tracks[row],pad % stride,brush == 2)
+}
+
+@export("gb_dispatch")
+pub fn export_dispatch(mut s: Session, bytes: [u8]) -> i32 {
+    let command = std.json.decode_bytes<Command>(bytes) ?? return -1
+    dispatch(mut s, command)
+}

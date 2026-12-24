@@ -1,0 +1,54 @@
+namespace core
+
+pub fn frames(rate: f64, bpm: f64, swing: f64, step: i32) -> f64 {
+    let offset = if step % 2 == 0 { swing } else { -swing }
+    rate * 15.0 / bpm * (1.0 + offset)
+}
+
+test "swing preserves beat" {
+    assert frames(48000.0, 120.0, 0.25, 0) + frames(48000.0, 120.0, 0.25, 1) == 12000.0
+}
+
+fn wave(cycles: f64) -> f64 { std.f64.sin(6.283185307179586 * cycles) }
+fn decay(x: f64) -> f64 { std.f64.exp(-x) }
+
+// Render one-shot voices once, away from the audio callback.
+pub fn voice(id: i32, rate: f64, mut out: [f32]) {
+    let seed = 17u64
+    let prev = 0.0f64
+    for i in 0u64..out.len() {
+        let t = i.to_f64() / rate
+        seed = (seed * 16807) % 2147483647
+        let n = seed.to_f64() / 1073741824.0 - 1.0
+        let hiss = (n - prev) * 0.5
+        prev = n
+        let sig = match id {
+            0 => wave(49.0*t + 2.8*(1.0-decay(58.0*t))) * decay(8.0*t) + n*decay(700.0*t)*0.14
+            1 => wave(182.0*t + 0.6*(1.0-decay(80.0*t)))*decay(24.0*t)*0.68 + n*decay(15.0*t)*0.56
+            2 => hiss * decay(62.0*t)
+            3 => hiss * decay(10.0*t) * 0.73
+            4 => n * (decay(16.0*t)*0.38 + if t < 0.032 { 0.46*decay(180.0*(t-std.f64.floor(t*100.0)*0.01)) } else { 0.0 })
+            5 => (wave(482.0*t)+wave(725.0*t))*0.5*decay(48.0*t)
+            6 => wave(98.0*t+1.4*(1.0-decay(42.0*t)))*decay(12.0*t)
+            _ => (wave(65.406*t)*0.74+wave(130.812*t)*0.25+wave(196.218*t)*0.12)*decay(5.8*t)*(1.0-decay(600.0*t))
+        }
+        out[i] = sig.to_f32()
+    }
+}
+
+// Each track is a mono sample. The host supplies a bounded output slice.
+pub fn mix(samples: [f32], start: u32, left: f32, right: f32, mut stereo: [f32]) {
+    for i in 0u64..(stereo.len()/2) {
+        let j = start.to_u64() + i
+        if j >= samples.len() { break }
+        stereo[2*i] += samples[j]*left
+        stereo[2*i+1] += samples[j]*right
+    }
+}
+
+test "stereo mixer respects offset and sample end" {
+    let a: [f32; 2] = [0.5, 1.0]
+    let b: [f32; 4] = [0.0f32; 4]
+    mix(a, 1, 0.5, 0.25, mut b)
+    assert b[0] == 0.5 && b[1] == 0.25 && b[2] == 0.0
+}

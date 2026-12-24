@@ -1,0 +1,8 @@
+.idea/
+.tools/
+.blood/
+node_modules
+.DS_Store
+*wasm
+web/
+dist/

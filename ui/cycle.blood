@@ -1,0 +1,43 @@
+namespace panel
+
+// Use the transport column, including fractional progress through it.
+fn cycle_fraction(step: i32, phase: f32, slots: u32) -> f32 {
+    if step < 0 { return 0.0 }
+    std.num.clamp<f32>((step.to_f32()+phase)/slots.to_f32(),0.0,1.0)
+}
+
+fn cycle_indicator(mut v: ui.View<Msg>, s: State, g: Grid, size: f32) {
+    let level = cycle_fraction(s.step,s.phase,g.steps)
+    let mid = size*0.5
+    let center = ui.canvas.Pt.new(mid,mid)
+    let radius = mid-5.0
+    let turn = 6.2831853f32
+    let top = -turn*0.25
+    v.canvas_static("cycle",ui.Size { w:size,h:size },|mut c| {
+        // A stroke as wide as the radius fills from the center to the rim.
+        c.arc(center,radius*0.5,top,top+turn,ui.canvas.StrokeStyle { width:radius,ink:rgb(0x41474c) })
+        if level > 0.0 {
+            c.arc(center,radius*0.5,top,top+turn*level,ui.canvas.StrokeStyle { width:radius,ink:rgb(LIME) })
+        }
+        for j in 0u64..g.steps.to_u64() {
+            if !boundary(g,j) { continue }
+            let angle = top+turn*j.to_f32()/g.steps.to_f32()
+            let x = std.f32.cos(angle)
+            let y = std.f32.sin(angle)
+            let a = radius+1.5
+            let b = mid-0.5
+            let color = if j == 0 { LIME } else { MUTED }
+            c.line(ui.canvas.Pt.new(mid+a*x,mid+a*y),ui.canvas.Pt.new(mid+b*x,mid+b*y),
+                ui.canvas.StrokeStyle { width:if j == 0 { 2.0 } else { 1.25 },ink:rgb(color) })
+        }
+    })
+}
+
+test "bar progress follows the playhead" {
+    assert cycle_fraction(-1,0.9,16) == 0.0
+    assert cycle_fraction(0,0.0,16) == 0.0
+    assert cycle_fraction(3,0.5,16) == 0.21875
+    assert cycle_fraction(8,0.0,16) == 0.5
+    assert cycle_fraction(12,0.0,16) == 0.75
+    assert cycle_fraction(15,1.0,16) == 1.0
+}

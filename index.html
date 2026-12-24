@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>Pulse / Groovebox</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<main id="surface" tabindex="-1" aria-label="Pulse groovebox">
+  <canvas id="back" aria-hidden="true"></canvas>
+  <canvas id="labels" aria-hidden="true"></canvas>
+  <div id="access"></div>
+</main>
+<input id="file" type="file" accept="audio/*" hidden>
+<input id="project" type="file" accept=".json" hidden>
+<pre id="error" hidden></pre>
+<script type="module" src="app.js"></script></body></html>
