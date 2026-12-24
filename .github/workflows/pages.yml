@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,11 +34,14 @@ jobs:
           tar -xzf "$archive" -C .tools/blood/bin
           chmod +x .tools/blood/bin/blood
           .tools/blood/bin/blood --version
-          if ! command -v wasm-ld >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y lld
-          fi
-          wasm-ld --version
+          # Blood emits LLVM IR that the older Clang 18 cannot parse.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lld-22
+          echo /usr/lib/llvm-22/bin >> "$GITHUB_PATH"
+          echo "BLOOD_CC=clang-22" >> "$GITHUB_ENV"
+          echo "BLOOD_DEV_CC=clang-22" >> "$GITHUB_ENV"
+          clang-22 --version
+          wasm-ld-22 --version
       - run: npm ci
       - name: Run Blood tests and build both WASM modules
         run: npm run build
@@ -55,7 +58,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       pages: write
