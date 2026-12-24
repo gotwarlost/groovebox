@@ -10,7 +10,7 @@ pub struct Model {
 @derive(Copy, std.Json)
 pub enum Action {
     Edit { command: core.Command }, Start { command: core.Command },
-    Save, Open, Export, Audition { track: u32 }, Pick { track: u32 }
+    Source, Save, Open, Export, Audition { track: u32 }, Pick { track: u32 }
 }
 
 @derive(Copy)

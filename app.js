@@ -128,6 +128,7 @@ function initAudio(){
 const perform=safe(async action=>{
   if(action.Edit)return send(action.Edit.command)
   if(action.Pick){loading=action.Pick.track;$('file').click();return}
+  if(action==='Source'){window.open('https://github.com/gotwarlost/groovebox','_blank','noopener,noreferrer');return}
   if(action==='Open')return $('project').click()
   if(action==='Save')return save()
   if(action==='Export')return bounce()

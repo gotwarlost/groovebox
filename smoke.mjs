@@ -48,6 +48,14 @@ try{
  assert.equal(await button('Play').isVisible(),true)
  await waitText('STOPPED')
  await waitText('01.01')
+ // Verify the external destination without making a network request.
+ await page.context().route('https://github.com/**',route=>route.fulfill({body:'Source'}))
+ const opened=page.context().waitForEvent('page')
+ await click(button(/^GitHub/))
+ const source=await opened
+ await source.waitForURL('https://github.com/gotwarlost/groovebox')
+ assert.equal(await source.evaluate(()=>window.opener),null)
+ await source.close()
  await click('Clear')
  await click(pads.first())
  assert.equal(await lit.count(),1)

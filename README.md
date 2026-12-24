@@ -82,4 +82,4 @@ Set TEST_LARGE_PROJECT=1 for a full sample bank round trip. Run `node tests/benc
 
 ## License
 
-[MIT](LICENSE). The generated distribution includes Blood runtime and UI code under its [MIT notice](LICENSE-BLOOD).
+[MIT](LICENSE). The generated distribution includes Blood runtime and UI code under its [MIT notice](LICENSE-BLOOD). The GitHub mark comes from [Octicons](https://github.com/primer/octicons) ([MIT](LICENSE-OCTICONS)).

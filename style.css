@@ -1,3 +1,14 @@
 body { margin: 0; background: #101113; color: white; }
 #surface { width: 100%; height: 100dvh; outline: none; touch-action: none; user-select: none; }
 #error { position: fixed; inset: 1em; white-space: pre-wrap; }
+
+/* Blood positions the button and handles focus and input. */
+#access button[aria-label="GitHub source code (opens in a new tab)"]::before {
+  content: "";
+  display: block;
+  margin: auto;
+  width: 24px;
+  height: 24px;
+  background: #f0f2f5;
+  mask: url("./mark-github.svg") center / contain no-repeat;
+}

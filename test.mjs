@@ -6,9 +6,16 @@ const load=async name=>WebAssembly.compile(await readFile(new URL(name+'.wasm',i
 const {openWindow}=await import('./web/window.js')
 const {EV}=await import('./web/abi.js')
 const panel=await openWindow(await readFile(new URL('panel.wasm',import.meta.url)),1360,860,true)
-for(const width of [1360,900,508,390,1000]){
+for(const width of [1360,900,320,390,1000]){
   const frame=panel.step(performance.now(),EV.resize,0,width*16,860*16)
   const pads=frame.controls.filter(c=>/ step \d+$/.test(c.name))
+  const header=frame.controls.filter(c=>/^(GitHub.*|Open|Save|Export WAV)$/.test(c.name))
+  assert.equal(header.length,4)
+  let right=0
+  for(const {rect:[x,,w]} of header){
+    assert(x>=right && w>0 && x+w<=width-10)
+    right=x+w
+  }
   const columns=pads.length/8
   assert(Number.isInteger(columns)&&columns>0&&columns<=16)
   if(width>=900)assert.equal(columns,16)

@@ -1,7 +1,8 @@
 namespace panel
 
 fn header(mut v: ui.View<Msg>, small: bool) {
-    v.row("header",ui.Box { gap:6.0, h:px(42.0), align:.Center }) { mut v =>
+    let compact = v.width() < 360.0
+    v.row("header",ui.Box { gap:if compact { 4.0 } else { 6.0 }, h:px(42.0), align:.Center }) { mut v =>
         if !small {
             let bar = fill(mut v,LIME,1.0)
             v.row("pulse",ui.Box { gap:4.0,w:px(42.0),h:px(32.0),align:.Center }) { mut v =>
@@ -10,14 +11,18 @@ fn header(mut v: ui.View<Msg>, small: bool) {
                 }
             }
         }
-        text(mut v,"brand","PULSE",if small { .Fill } else { px(94.0) },
+        text(mut v,"brand","PULSE",px(if small { 56.0 } else { 94.0 }),
             if small { 17.0 } else { 25.0 },WHITE,.Left,ui.FACE_BOLD)
-        if !small {
-            v.spacer("gap",.Fill,px(1.0))
-        }
-        button(mut v,"open","Open",px(56.0),32.0,.Send(.Open))
-        button(mut v,"save","Save",px(56.0),32.0,.Send(.Save))
-        button(mut v,"bounce","Export WAV",px(98.0),32.0,.Send(.Export),0x303923,LIME)
+        // The browser draws the Octocat on this control's accessibility mirror.
+        let source = v.style(ui.Style { bg:.Some(ui.Color.clear()),color:.Some(ui.Color.clear()),
+            hover_bg:.Some(rgb(BUTTON)),radius:8.0,pad:ui.Insets.all(0.0),
+            font:ui.Font.sized(1.0,ui.FACE_REGULAR) })
+        v.button_box("source","GitHub source code (opens in a new tab)",px(40.0),px(40.0),source,.Send(.Source))
+        v.spacer("gap",.Fill,px(1.0))
+        let file_width = px(if compact { 44.0 } else { 56.0 })
+        button(mut v,"open","Open",file_width,32.0,.Send(.Open))
+        button(mut v,"save","Save",file_width,32.0,.Send(.Save))
+        button(mut v,"bounce","Export WAV",px(if compact { 80.0 } else { 98.0 }),32.0,.Send(.Export),0x303923,LIME)
     }
 }
 
